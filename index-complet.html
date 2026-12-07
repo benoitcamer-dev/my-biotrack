@@ -4955,16 +4955,21 @@ function pickFrequentFood(i) {
   const f = (_freqCache[currentCat] || [])[i];
   if (!f) return;
   const t = f.tpl, name = f.label, n = normalize(name);
+  // Colonne qty vide sur les entrées anciennes → la relire dans « Nom (50g) » (test live 07/12)
+  const pd = parseDesc(String(t.desc).split('||')[0]);
+  const lastQ = t.qty || (pd.unit === 'g' || pd.unit === 'ml' ? pd.qty : null);
   const cf = customFoods.find(x => normalize(x.name) === n);
   const drink = DRINK_DB.find(a => normalize(a.name) === n);
   if (cf) fillFoodWithUnit(cf);
   else if (drink) fillDrink(drink.name, drink.k, drink.pr, drink.gl, drink.lp, drink.defaultQty, drink.kind);
   else {
-    const q = t.qty || 100, r = 100 / q;
+    const q = lastQ || 100, r = 100 / q;
     fillFood(name, t.kcal_100 != null ? t.kcal_100 : Math.round(t.val * r), round1(t.prot * r), round1(t.gluc * r), round1(t.lip * r));
   }
   // Reprendre la dernière quantité saisie (sauf boissons en portions, gérées par leur propre ligne)
-  if (t.qty && !_drinkPortionQty) { document.getElementById('in-qty').value = t.qty; recalc(); }
+  // Unité perso (cuillères, portions) : qty est stockée dans cette unité, le « (…) » du libellé ne se relit pas
+  const q2 = _currentFoodUnit ? t.qty : lastQ;
+  if (q2 && !_drinkPortionQty) { document.getElementById('in-qty').value = q2; recalc(); }
 }
 function _pickCustomFood(el) {
   fillFoodWithUnit({
