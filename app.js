@@ -1527,8 +1527,13 @@ async function quickAddFrequent(i, btn) {
     const { data: { user } } = await sb.auth.getUser();
     if (!user) return;
     const t = f.tpl;
+    // Entrée modèle ancienne : qty/kcal_100 vides -> relus dans « Nom (15g) », comme pickFrequentFood()
+    // (test Pixel 8 du 07/12 : « Ail (15g) » ajouté avec qty null).
+    const pd = parseDesc(String(t.desc).split('||')[0]);
+    const lastQ = t.qty != null ? t.qty : (pd.unit === 'g' || pd.unit === 'ml' ? pd.qty : null);
+    const k100 = t.kcal_100 != null ? t.kcal_100 : (lastQ ? Math.round(t.val * 100 / lastQ) : null);
     const payload = { user_id: user.id, type: 'food', category: currentCat, desc: t.desc, val: t.val,
-      prot: t.prot, gluc: t.gluc, lip: t.lip, qty: t.qty, kcal_100: t.kcal_100,
+      prot: t.prot, gluc: t.gluc, lip: t.lip, qty: lastQ, kcal_100: k100,
       date: document.getElementById('in-entry-date').value || journalDateStr() };
     const { data, error } = await sb.from('entries').insert([payload]).select('id').single();
     if (error) { showToast('Erreur : ' + error.message, 'error'); return; }

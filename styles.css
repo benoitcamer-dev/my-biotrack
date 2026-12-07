@@ -2364,6 +2364,9 @@ margin-left: 4px;
 .add-details summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted); padding: 6px 2px; touch-action: manipulation; }
 .add-details[open] summary { margin-bottom: 8px; }
 .add-details #add-details-body .input-box { margin-bottom: 9px; }
+/* Aliment choisi : les raccourcis (Recette, Aliments, Scanner, IA — 2 lignes sur mobile) ne servent
+   plus et poussaient totaux, Détails et Ajouter sous le clavier numérique (test Pixel 8 du 07/12). */
+.modal-sheet.add-food:not(.add-picking) #add-shortcuts { display: none !important; }
 .modal-sheet.add-food.add-picking #qty-grid,
 .modal-sheet.add-food.add-picking .add-totals,
 .modal-sheet.add-food.add-picking .add-details,
