@@ -1,0 +1,90 @@
+# Audit — modifier un repas / ingrédient du journal (07/12/2026)
+
+Sources : code (`app.js`) et constat live (Claude in Chrome, PC) sur « Emmental (45g) » (06/12, ingrédient de recette) et « Déjeuner composé (412g) » (05/12, entrée IA). Rien enregistré ; base relue inchangée après.
+Objectif : moins de boutons, moins chargé, modifier une quantité en un seul écran.
+
+## 1. Constat live
+
+- **Deux familles d'entrées** : celles de l'IA ont toutes une note `||… →` (même pour 1 aliment), donc un tableau éditable dans le popup ; les ingrédients de recette (📚) et les ajouts manuels n'en ont pas, donc popup sans aucun champ.
+- **Popup détail** : 7 boutons pleine largeur, 6 couleurs (Modifier, Via IA, Favoris, Déplacer, Copier, Supprimer, Fermer), jusqu'à 9 avec « Sauvegarder dans ma base » et « Enregistrer les modifications ». Deux boutons « primaires » de même poids.
+- **Tableau IA** : qté 412 → 300 : kcal et total figés pendant la saisie, aucun bouton. Après avoir quitté le champ : 873 kcal et « Enregistrer les modifications » apparaît **en 3e position**. L'en-tête reste « (412g) · +1 199 kcal ».
+- **Formulaire « Modifier »** : date affichée vide (jj/mm/aaaa), aucun champ focalisé, grand vide, **3 façons de fermer** (×, Annuler la modification, Fermer).
+- **Modifier une entrée IA** : le formulaire ne reçoit que nom/qté/kcal-100 ; enregistrer réécrit `desc = nom (qté)` → **la note d'ingrédients est perdue** (l. 2939 et 3163).
+
+## 2. Inventaire des actions sur une entrée (doublons)
+
+| Action | Où aujourd'hui | Doublon |
+|---|---|---|
+| Changer la quantité | Popup (entrées IA seulement) **et** formulaire Modifier | oui, avec 2 comportements différents |
+| Autres champs (nom, kcal/100, macros, date) | Formulaire Modifier | — |
+| Corriger via IA | Popup « Via IA » | — |
+| Favori / Sauvegarder dans ma base | Popup (l'un ou l'autre selon le cas) | — |
+| Déplacer | Popup → 2e popup (catégorie + date) | quasi identique à Copier |
+| Copier vers un autre jour | Popup → 2e popup (catégorie + date) **et** balayage | oui (×2) |
+| Supprimer | Popup **et** balayage | oui |
+| Fermer | Bouton Fermer, tap dehors, glisser vers le bas | 3 moyens |
+
+## 3. Cible proposée
+
+### Popup détail = écran d'édition (aliment simple ou IA à 1 ligne)
+
+```
+ ───────────────────────────────
+  Emmental                [☆] [⋯]
+  171 kcal · P 12,8 · G 0,2 · L 13,1     ← recalculés à chaque chiffre
+  ┌──────────────────────────────┐
+  │  [−]       45 g        [+]   │       ← champ direct, ±5 g
+  └──────────────────────────────┘
+  [         Enregistrer          ]      ← toujours là, grisé si inchangé
+ ───────────────────────────────
+```
+- Menu **⋯** : Plus de champs… · Corriger via IA · Déplacer ou copier · Ajouter à ma base · Supprimer (rouge).
+- **☆** : favori (icône seule, remplace le bouton pleine largeur).
+- Fermer : tap dehors / glisser vers le bas (bouton « Fermer » retiré).
+- **Avant : 7 à 9 boutons → après : 1 bouton + 2 icônes.** Modifier des grammes : 4 actions sur 2 écrans → 3 actions sur 1 écran (tap entrée, taper la qté, Enregistrer).
+
+### Entrée IA à plusieurs ingrédients
+Une ligne par ingrédient : `Nom ……… [ 120 g ]  209 kcal  ✕`. Kcal/100 masqué (accessible via « Plus de champs »). Total recalculé à chaque chiffre, même bouton Enregistrer collé en bas. L'en-tête (qté et kcal) est mis à jour à l'enregistrement.
+
+### Formulaire « Plus de champs » (ex-Modifier)
+Date pré-remplie avec celle de l'entrée, focus sur la quantité, vide supprimé, un seul moyen de fermer (× en haut) ; « Annuler la modification » et « Fermer » retirés. Conserve la note d'ingrédients.
+
+### Déplacer ou copier
+Les deux popups fusionnés : catégorie + date, deux boutons côte à côte **[Déplacer] [Copier]**. Copier rapide reste disponible par balayage.
+
+## 4. Bugs à corriger au passage
+
+1. Perte de la note d'ingrédients en passant par « Modifier » (grave).
+2. En-tête du popup et titre non mis à jour après « Enregistrer les modifications » (qté du titre, colonne `qty`).
+3. `_confirmCopyEntry` ne recopie pas `qty` ni `kcal_100` (la copie perd la quantité stockée).
+4. `val` (1199) ≠ TOTAL de la note (1200) sur l'entrée IA du 05/12 : arrondi à aligner.
+5. Commentaire obsolète « Swipe supprimé » (l. 4600) alors que le balayage existe.
+
+## 5. Lots proposés (chacun vérifié en live)
+
+| Lot | Contenu | Risque |
+|---|---|---|
+| L1 | Bugs 1, 3 (perte de note, copie incomplète) | faible, correctif |
+| L2 | Nouveau popup : qté directe ± , recalcul live, Enregistrer fixe, ☆ + ⋯ ; tableau IA allégé ; bug 2 | moyen (cœur du parcours) |
+| L3 | Formulaire « Plus de champs » nettoyé (date, focus, 1 seul fermer) | faible |
+| L4 | Fusion Déplacer / Copier | faible |
+
+**Décision (07/12/2026) : on corrige tout, L1 → L4, dans cet ordre.** Points non tranchés explicitement : on retient les recommandations par défaut (±10 g ; « Corriger via IA » dans ⋯ ; bouton Enregistrer explicite, pas d'enregistrement auto à la fermeture).
+
+## 6. Suivi
+
+| Lot | État |
+|---|---|
+| Audit (code + live) | fait, vérifié le 07/12 |
+| L1 | fait, vérifié live le 07/12 (commit 5866892) — inclut aussi les bugs 4 et 5 |
+| L2 | fait, vérifié live le 07/12 (commit db0856a) — bug 2 inclus |
+| L3 | fait, vérifié live le 07/12 (commit 5f3adc3) |
+| L4 | fait, vérifié live le 07/12 (commit 77dd64b) |
+
+Pour chaque lot : modifier `app.js` (+ `styles.css`) **et** reporter dans `index-complet.html`, `node verify.js`, commit + push, vérification live (hard reload) sur une **entrée de test** créée pour l'occasion puis supprimée, jamais sur les vrais repas.
+
+Revue de session (07/12) : la vérification live a d'abord échoué (contrôle de sécurité de Claude in Chrome sans réponse) puis a fonctionné au tour suivant. Le constat live a révélé ce que le code seul ne montrait pas : les entrées IA ont toutes un tableau éditable, d'où l'écart de comportement remarqué par l'utilisateur.
+
+Revue de session (07/12, correction L1 → L4) : les 4 lots sont codés, poussés et vérifiés en live (PC, Claude in Chrome, hard reload après désenregistrement du SW) sur des entrées de test « ZZ TEST … » créées puis supprimées (0 restante, aucune erreur console). Vérifié : note conservée et mise à l'échelle par « Plus de champs » (TOTAL = val), copie avec `qty`/`kcal_100`, recalcul à chaque chiffre (qté simple et plat IA), en-tête/`qty` du plat mis à jour, date pré-remplie + focus qté + feuille sans vide, popup Déplacer/Copier unique (aussi via balayage). Bugs 4 (arrondi IA : `_alignAINote`) et 5 (commentaire) corrigés au passage.
+Pièges : `sed -i` sous Git Bash convertit CRLF → LF (à éviter sur ces fichiers, passer par Node) ; Pages met ~1 min à déployer, tester avant donne l'ancien code.
+Non testé : rendu sur téléphone (Pixel 8 / PWA Brave) — à regarder au prochain usage réel ; les boissons en portions et le sport gardent un bouton « Modifier » (pas de qté directe, libellés composés).
