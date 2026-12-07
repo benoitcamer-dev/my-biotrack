@@ -4985,7 +4985,10 @@ const lH = DRINK_DB.filter(a => matchWords(a.name, lv)).map(a => `<div class="re
 <div class="result-name">${escHtml(a.name)}</div>
 <div class="result-kcal">${a.k} kcal/100ml</div>
 </div>`).join('');
-const localMatches = LOCAL_FOOD_DB.filter(a => matchWords(a.name, lv));
+// La base locale a été importée dans « Ma base » : sans ce filtre, chaque aliment apparaissait
+// deux fois (Perso + Brut, mêmes kcal) — audit ajout 07/12/2026.
+const _customNames = new Set(customFoods.map(f => normalize(f.name)));
+const localMatches = LOCAL_FOOD_DB.filter(a => matchWords(a.name, lv) && !_customNames.has(normalize(a.name)));
 window._localDB = localMatches;
 const localH = localMatches.map((a, idx) => {
 const clickFn = isR ? `_pickLocalFood(${idx},true)` : `_pickLocalFood(${idx},false)`;
@@ -4995,7 +4998,7 @@ return `<div class="result-item" onclick="event.stopPropagation();${clickFn}">
 <div class="result-kcal">${a.k} kcal/100g</div>
 </div>`;
 }).join('');
-const cb = !isR ? `<button class="create-food-btn" onclick="openCustomFoodModal('${esc(v)}')">+ Créer "${v}"</button>` : '';
+const cb = !isR ? `<button class="create-food-btn" onclick="openCustomFoodModal('${esc(v)}')">+ Créer "${escHtml(v)}"</button>` : '';
 const localCombined = cH + localH + lH;
 // Afficher immédiatement les résultats locaux + indicateur Ciqual
 const netLoader = `<div class="result-item" id="net-loader-${token}" style="opacity:0.5;"><div class="result-name" style="color:var(--muted);font-size:11px;">🔍 Recherche Ciqual…</div></div>`;
@@ -5041,7 +5044,7 @@ try {
       return `<div class="result-item" style="display:flex;align-items:center;gap:6px;padding-right:6px;">
 <div style="flex:1;cursor:pointer;min-width:0;" onclick="event.stopPropagation();${fillFn}">
 <div>${badge}</div>
-<div class="result-name">${n}</div>
+<div class="result-name">${escHtml(n)}</div>
 <div class="result-kcal">${k} kcal/100g</div>
 </div>${saveBtn}${hideBtn}</div>`;
     }).join('');
@@ -5124,6 +5127,9 @@ async function hideCiqualFood(ciqualId, btn) {
 }
 async function saveOPFToBase(name, kcal_100, prot_100, gluc_100, lip_100, btn) {
   const { data: { user } } = await sb.auth.getUser();
+  if (!user) return;
+  // Déclaration manquante depuis l'origine : le bouton 📦 levait une ReferenceError (audit ajout 07/12/2026)
+  const existing = customFoods.find(f => normalize(f.name) === normalize(name));
   if (existing) {
     // Already in base → toggle remove
     if (!(await showConfirm(`Retirer "${name}" de la base ?`, {danger:true}))) return;
@@ -6514,6 +6520,13 @@ const q = parseFloat(document.getElementById('in-qty').value) || 0;
 const isBikeMachine = isSport && document.getElementById('in-desc').value.trim().toLowerCase() === 'vélo' && currentBikeMode === 'machine';
 if (isBikeMachine && !(parseFloat(document.getElementById('in-bike-machine-kcal').value) > 0)) { showToast('Indique les kcal affichées sur le vélo.', 'error'); return; }
 if (q <= 0 && !isBikeMachine) { showToast('Indique une quantité ou une durée.', 'error'); return; }
+// Nom tapé sans choisir de résultat → kcal/100 vide → entrée à 0 kcal enregistrée sans le dire
+// (audit ajout 07/12/2026). « 0 » saisi explicitement (eau, café…) reste accepté.
+if (!isSport && !editingId && document.getElementById('in-kcal').value.trim() === '') {
+  showToast('Choisis un aliment dans la liste, ou indique ses kcal / 100.', 'error');
+  document.getElementById('in-kcal').focus();
+  return;
+}
 const rawKcal = parseFloat(document.getElementById('in-kcal').value) || 0;
 // If a custom unit is active, convert qty to grams for macros/kcal calculation
 const effectiveG = (_currentFoodUnit && !isSport) ? q * _currentFoodUnit.unitG : q;
