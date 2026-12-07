@@ -1041,10 +1041,6 @@ border-top: 1px solid var(--border);
 }
 .action-cyan { background: linear-gradient(135deg,#0891b2,#06b6d4); }
 .action-purple { background: linear-gradient(135deg,#7c3aed,#a78bfa); }
-.action-red { background: linear-gradient(135deg,#dc2626,#ef4444); }
-.action-green { background: linear-gradient(135deg,#059669,#10b981); }
-.action-amber { background: linear-gradient(135deg,#b45309,#d97706); }
-.action-grey { background: linear-gradient(135deg,#374151,#4b5563); }
 
 /* ── Swipe sur les entrées du journal ─────────────────────────────────────── */
 .entry-swipe-actions {
@@ -1590,6 +1586,57 @@ body.modal-open::before {
   position: fixed; inset: 0; z-index: 299;
   background: rgba(0,0,0,0.4);
 }
+/* Popup détail = écran d'édition (refonte 07/12/2026) : titre + ☆ + ⋯, qté directe, Enregistrer */
+.entry-detail-head { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 6px; }
+.entry-detail-head .entry-detail-title { flex: 1; min-width: 0; margin-bottom: 0; padding-top: 8px; overflow-wrap: anywhere; }
+.detail-icon-btn {
+  flex-shrink: 0; width: 40px; height: 40px; border-radius: 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+  cursor: pointer; touch-action: manipulation;
+}
+.detail-icon-btn.is-on { color: #fbbf24; }
+.detail-qty {
+  display: grid; grid-template-columns: 52px 1fr 52px; gap: 8px; align-items: center;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+  padding: 8px; margin-bottom: 14px;
+}
+.detail-qty-btn {
+  height: 48px; border-radius: 12px; border: none; cursor: pointer;
+  background: var(--surface2); color: var(--text); font-size: 22px; font-weight: 700;
+  touch-action: manipulation;
+}
+.detail-qty-field { display: flex; align-items: baseline; justify-content: center; gap: 4px; }
+.detail-qty-field input {
+  width: 100%; max-width: 120px; text-align: center; background: none; border: none; outline: none;
+  font-size: 26px; font-weight: 800; color: var(--text); font-family: inherit; padding: 6px 0;
+}
+.detail-qty-field span { font-size: 15px; font-weight: 600; color: var(--muted); }
+.detail-ing-row {
+  display: grid; grid-template-columns: 1fr 84px 70px 28px; gap: 8px; align-items: center;
+  padding: 8px 0; border-bottom: 1px solid var(--border);
+}
+.detail-ing-name { font-size: 13px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.detail-ing-qty {
+  display: flex; align-items: center; gap: 3px; background: var(--surface2);
+  border: 1px solid var(--border2); border-radius: 10px; padding: 0 8px;
+}
+.detail-ing-qty input {
+  width: 100%; min-width: 0; height: 36px; background: none; border: none; outline: none;
+  text-align: right; font-size: 14px; font-weight: 700; color: var(--text); font-family: inherit;
+}
+.detail-ing-qty span { font-size: 12px; color: var(--muted); }
+.detail-ing-kcal { font-size: 12px; font-weight: 600; color: var(--muted); text-align: right; white-space: nowrap; }
+.detail-ing-del {
+  width: 28px; height: 28px; padding: 0; border: none; border-radius: 50%;
+  background: rgba(255,77,106,0.12); color: var(--danger); font-size: 13px; line-height: 1; cursor: pointer;
+}
+span.detail-ing-del { background: none; }
+.detail-save {
+  position: sticky; bottom: 0; width: 100%; margin-top: 4px;
+  box-shadow: 0 -10px 16px var(--surface2);
+}
+.detail-save:disabled { opacity: 0.4; cursor: default; }
 /* Mini popup contextuel pour actions sur éléments de liste */
 .ctx-popup {
   position: fixed;
@@ -8147,76 +8194,84 @@ function _swipeDelete(id) {
   del(id);
 }
 
+// ── Popup détail d'une entrée = écran d'édition (refonte du 07/12/2026, audit L2) ──
+// Une seule action principale (Enregistrer, grisé tant que rien n'a changé), ☆ favori et menu ⋯
+// pour le reste (Plus de champs, Corriger via IA, Déplacer/Copier, Ajouter à ma base, Supprimer).
+// Fermer : tap dehors ou glisser vers le bas. La quantité se modifie directement ici, avec
+// recalcul des kcal/macros à chaque chiffre tapé (avant : tableau en onchange, figé pendant la
+// saisie, et bouton d'enregistrement qui n'apparaissait qu'après avoir quitté le champ).
+let _detail = null; // contexte du popup ouvert
+const _DETAIL_QTY_RE = /\((\d+(?:[.,]\d+)?)\s*(g|ml|cl)\)\s*$/i;
+
 function showEntryDetail(id, descRaw, val, prot, gluc, lip, type) {
   _savedScrollY = window.scrollY; // Sauvegarder avant modal-open
   document.querySelectorAll('.entry-detail-popup, .entry-detail-overlay').forEach(e => e.remove());
-
+  closeCtxPopup();
+  id = parseInt(id) || id;
+  const entry = currentEntries.find(e => String(e.id) === String(id));
   const parts = descRaw.split('||');
   const mainDesc = parts[0];
   const note = parts[1] || '';
-  const sign = type === 'burn' ? '−' : '+';
-  // Extraire la quantité depuis le nom (ex: "Sardines (125g)" → 125)
-  const qtyMatch = mainDesc.match(/(\d+(?:[.,]\d+)?)\s*(?:g|ml|cl)/i);
-  const qty = qtyMatch ? parseFloat(qtyMatch[1]) : 100;
-  // Vérifier si l'aliment est favori (customFoods ou DRINK_DB)
+  const ings = note.indexOf('→') > -1 ? _parseNoteIngredients(note) : [];
+  const multi = type !== 'burn' && ings.length >= 2;
+  const qm = mainDesc.match(_DETAIL_QTY_RE);
+  // Quantité éditable directement : aliment ou boisson "Nom (45g)". Pas pour le sport (libellés
+  // composés durée/distance/vitesse) ni les boissons en portions ("· 2 pintes (100cl)").
+  const simple = type !== 'burn' && !multi && !!qm && mainDesc.indexOf('·') === -1;
+  const name = qm ? mainDesc.slice(0, qm.index).trim() : mainDesc;
+  // Favori (customFoods)
   const rawName = mainDesc.replace(/\s*[·(].*$/, '').trim().toLowerCase();
   const matchedFood = customFoods.find(f => f.name.toLowerCase() === rawName)
     || customFoods.find(f => rawName.includes(f.name.toLowerCase()));
-  const isFav = matchedFood && favoriteIds.includes(matchedFood.id);
-  const favLabel = isFav ? 'Retirer des favoris' : 'Ajouter aux favoris';
-  const favIcon = isFav ? '<i data-lucide="star" class="lc-icon" style="fill:currentColor;"></i>' : '<i data-lucide="star" class="lc-icon"></i>';
-  const favClass = isFav ? 'action-amber' : 'action-grey';
+  const isFav = !!matchedFood && favoriteIds.includes(matchedFood.id);
+  _detail = {
+    id, entry, mainDesc, note, name, type, val, prot, gluc, lip, multi, simple, matchedFood,
+    qty: qm ? parseFloat(qm[1].replace(',', '.')) : 0,
+    unit: qm ? qm[2].toLowerCase() : 'g',
+    ings: multi ? ings.map(i => ({ ...i })) : [],
+    origIngs: multi ? JSON.stringify(ings) : ''
+  };
+  const editable = simple || multi;
+  const step = _detail.unit === 'cl' ? 5 : 10;
 
   const overlay = document.createElement('div');
   overlay.className = 'entry-detail-overlay';
-  overlay.onclick = () => { overlay.remove(); popup.remove(); document.body.classList.remove('modal-open'); };
+  overlay.onclick = () => _closeDetailPopup();
 
   const popup = document.createElement('div');
   popup.className = 'entry-detail-popup';
   popup.innerHTML = `
     <div class="detail-handle"></div>
-    <div class="entry-detail-title">${escHtml(mainDesc)}</div>
-    <div class="entry-detail-macros">
-      <span class="result-tag" style="background:rgba(99,102,241,0.15);color:var(--accent);font-size:12px;">${sign}${fmtNum(val)} kcal</span>
-      ${prot ? `<span class="result-tag" style="background:rgba(52,211,153,0.1);color:#3dd68c;font-size:12px;">P ${prot}g</span>` : ''}
-      ${gluc ? `<span class="result-tag" style="background:rgba(251,191,36,0.1);color:#fbbf24;font-size:12px;">G ${gluc}g</span>` : ''}
-      ${lip ? `<span class="result-tag" style="background:rgba(249,115,22,0.1);color:#f97316;font-size:12px;">L ${lip}g</span>` : ''}
+    <div class="entry-detail-head">
+      <div class="entry-detail-title" id="detail-title">${escHtml(simple ? name : mainDesc)}</div>
+      ${matchedFood ? `<button type="button" class="detail-icon-btn${isFav ? ' is-on' : ''}" onclick="_toggleFavFromPopup('${matchedFood.id}',${id})" aria-label="${isFav ? 'Retirer des favoris' : 'Ajouter aux favoris'}" title="${isFav ? 'Retirer des favoris' : 'Ajouter aux favoris'}"><i data-lucide="star" class="lc-icon"${isFav ? ' style="fill:currentColor;"' : ''}></i></button>` : ''}
+      <button type="button" class="detail-icon-btn" onclick="_detailMenu(event)" aria-label="Plus d'actions" title="Plus d'actions"><i data-lucide="more-horizontal" class="lc-icon"></i></button>
     </div>
-    ${note ? `<div id="entry-ing-table-${id}" class="entry-detail-note"></div>` : ''}
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
-      <button class="btn-primary" style="font-size:13px;padding:12px 8px;display:flex;align-items:center;justify-content:center;gap:6px;" onclick="_closeDetailPopup();editEntry(${id})"><i data-lucide="pencil" class="lc-icon"></i> Modifier</button>
-      <button class="btn-primary" style="font-size:13px;padding:12px 8px;background:linear-gradient(135deg,#7c3aed,#a78bfa);display:flex;align-items:center;justify-content:center;gap:6px;" data-entry-id="${id}" data-main-desc="${mainDesc.replace(/"/g,'&quot;')}" data-val="${val}" data-prot="${prot}" data-gluc="${gluc}" data-lip="${lip}" data-note="${note.replace(/"/g,'&quot;')}" onclick="_editViaAIBtn(this)"><i data-lucide="sparkles" class="lc-icon"></i> Via IA</button>
-    </div>
-    ${note && note.indexOf('→') > -1 ? `<button id="entry-ing-save-${id}" class="action-btn" style="background:linear-gradient(135deg,#7c3aed,#5b7fff);display:none;" onclick="_saveIngEdits(${id},${val},${prot},${gluc},${lip})"><i data-lucide="save" class="lc-icon"></i> Enregistrer les modifications</button>` : ''}
-    ${(type === 'food' && !matchedFood) ? (() => {
-      const k100 = qty > 0 ? Math.round(val/qty*100) : 0;
-      const p100 = qty > 0 ? Math.round(prot/qty*100*10)/10 : prot;
-      const g100 = qty > 0 ? Math.round(gluc/qty*100*10)/10 : gluc;
-      const l100 = qty > 0 ? Math.round(lip/qty*100*10)/10 : lip;
-      const cleanName = mainDesc.replace(/\s*\(.*$/, '').trim().replace(/"/g,'&quot;');
-      const sqty = qty || 100;
-      return `<button class="action-btn action-green" data-sname="${cleanName}" data-sk="${k100}" data-sp="${p100}" data-sg="${g100}" data-sl="${l100}" data-sqty="${sqty}" onclick="_saveToBaseBtn(this)"><i data-lucide="package-plus" class="lc-icon"></i> Sauvegarder dans ma base</button>`;
-    })() : ''}
-    ${matchedFood ? `<button class="action-btn ${favClass}" onclick="_toggleFavFromPopup('${matchedFood.id}',${id})">${favIcon} ${favLabel}</button>` : ''}
-    <button class="action-btn action-cyan" onclick="_moveEntry(${id})"><i data-lucide="move" class="lc-icon"></i> Déplacer</button>
-    <button class="action-btn action-purple" onclick="_copyEntry(${id})"><i data-lucide="copy" class="lc-icon"></i> Copier vers un autre jour</button>
-    <button class="action-btn action-red" onclick="_closeDetailPopup();del(${id})"><i data-lucide="trash-2" class="lc-icon"></i> Supprimer</button>
-    <button class="btn-cancel" onclick="_closeDetailPopup()">Fermer</button>
+    <div class="entry-detail-macros" id="detail-macros"></div>
+    ${simple ? `
+    <div class="detail-qty">
+      <button type="button" class="detail-qty-btn" onclick="_detailStep(-${step})" aria-label="Moins ${step} ${_detail.unit}">−</button>
+      <label class="detail-qty-field"><input id="detail-qty" type="number" inputmode="decimal" min="0" step="any" value="${_detail.qty}" oninput="_detailRecalc()" aria-label="Quantité"><span>${_detail.unit}</span></label>
+      <button type="button" class="detail-qty-btn" onclick="_detailStep(${step})" aria-label="Plus ${step} ${_detail.unit}">+</button>
+    </div>` : ''}
+    ${multi ? `<div class="entry-detail-note detail-ing-list" id="detail-ings"></div>` : ''}
+    ${note && !ings.length ? `<div class="entry-detail-note">${escHtml(note)}</div>` : ''}
+    ${editable
+      ? `<button type="button" class="btn-primary detail-save" id="detail-save" disabled onclick="_saveDetail()">Enregistrer</button>`
+      : `<button type="button" class="btn-primary detail-save" onclick="_closeDetailPopup();editEntry(${id})">Modifier</button>`}
   `;
 
   document.body.appendChild(overlay);
   document.body.appendChild(popup);
   document.body.classList.add('modal-open');
-
-  // Render editable ingredient table if note has ingredients
-  if (note && note.indexOf('→') > -1) {
-    _renderEntryIngTable(id, note);
-  }
+  if (multi) _detailRenderIngs();
+  _detailRecalc();
 
   // Swipe vers le bas pour fermer
   let _pStartY = 0, _pDragging = false, _pScrollLocked = false;
   popup.addEventListener('touchstart', e => {
-    if (e.target.tagName.toLowerCase() === 'button') return;
+    const tag = e.target.tagName.toLowerCase();
+    if (tag === 'button' || tag === 'input') return;
     _pStartY = e.touches[0].clientY;
     _pDragging = true;
     _pScrollLocked = false;
@@ -8248,8 +8303,141 @@ function showEntryDetail(id, descRaw, val, prot, gluc, lip, type) {
   });
 }
 
-// ── Ingredient table éditable dans le popup journal ─────────────────────────
-let _entryIngredients = [];
+// Valeurs courantes (qté, kcal, macros, note) d'après la saisie dans le popup.
+function _detailCompute() {
+  const d = _detail;
+  if (d.simple) {
+    const q = Math.max(0, parseFloat((document.getElementById('detail-qty')?.value || '').replace(',', '.')) || 0);
+    const r = d.qty > 0 ? q / d.qty : 1;
+    return { qty: round1(q), val: Math.round(d.val * r), prot: round1(d.prot * r), gluc: round1(d.gluc * r), lip: round1(d.lip * r),
+      changed: Math.abs(q - d.qty) > 1e-9 && q > 0 };
+  }
+  if (d.multi) {
+    const val = d.ings.reduce((s, i) => s + i.kcalTotal, 0);
+    const qty = round1(d.ings.reduce((s, i) => s + i.qty, 0));
+    const r = d.val > 0 ? val / d.val : 1;
+    return { qty, val, prot: round1(d.prot * r), gluc: round1(d.gluc * r), lip: round1(d.lip * r),
+      changed: JSON.stringify(d.ings) !== d.origIngs && d.ings.length > 0 };
+  }
+  return { qty: d.qty, val: d.val, prot: d.prot, gluc: d.gluc, lip: d.lip, changed: false };
+}
+
+function _detailRecalc() {
+  const d = _detail; if (!d) return;
+  const c = _detailCompute();
+  const sign = d.type === 'burn' ? '−' : '+';
+  const m = document.getElementById('detail-macros');
+  if (m) m.innerHTML = `
+    <span class="result-tag" style="background:rgba(99,102,241,0.15);color:var(--accent);font-size:12px;">${sign}${fmtNum(c.val)} kcal</span>
+    ${c.prot ? `<span class="result-tag" style="background:rgba(52,211,153,0.1);color:#3dd68c;font-size:12px;">P ${c.prot}g</span>` : ''}
+    ${c.gluc ? `<span class="result-tag" style="background:rgba(251,191,36,0.1);color:#fbbf24;font-size:12px;">G ${c.gluc}g</span>` : ''}
+    ${c.lip ? `<span class="result-tag" style="background:rgba(249,115,22,0.1);color:#f97316;font-size:12px;">L ${c.lip}g</span>` : ''}`;
+  if (d.multi) {
+    const t = document.getElementById('detail-title');
+    if (t) t.textContent = d.mainDesc.replace(_DETAIL_QTY_RE, `(${c.qty}${d.unit})`);
+    const tot = document.getElementById('detail-ing-total');
+    if (tot) tot.textContent = `${fmtNum(c.val)} kcal`;
+  }
+  const btn = document.getElementById('detail-save');
+  if (btn) btn.disabled = !c.changed;
+}
+
+function _detailStep(delta) {
+  const inp = document.getElementById('detail-qty'); if (!inp) return;
+  const q = parseFloat((inp.value || '').replace(',', '.')) || 0;
+  inp.value = Math.max(0, Math.round((q + delta) * 10) / 10);
+  haptic(6);
+  _detailRecalc();
+}
+
+// Entrée IA à plusieurs ingrédients : une ligne "Nom … [qté] kcal ✕" par ingrédient.
+function _detailRenderIngs() {
+  const el = document.getElementById('detail-ings'); if (!el) return;
+  const ings = _detail.ings;
+  el.innerHTML = ings.map((ing, i) => `
+    <div class="detail-ing-row">
+      <span class="detail-ing-name">${escHtml(ing.name.replace(/\s*\(estimation\)\s*/i, '').trim())}</span>
+      <label class="detail-ing-qty"><input type="number" inputmode="decimal" min="0" step="any" value="${ing.qty}" oninput="_detailIngQty(${i},this.value)" aria-label="Quantité ${escHtml(ing.name)}"><span>${ing.unit || 'g'}</span></label>
+      <span class="detail-ing-kcal" id="detail-ing-k-${i}">${fmtNum(ing.kcalTotal)} kcal</span>
+      ${ings.length > 1 ? `<button type="button" class="ing-del-btn detail-ing-del" onclick="_detailIngRemove(${i})" aria-label="Retirer ${escHtml(ing.name)}">✕</button>` : '<span class="detail-ing-del"></span>'}
+    </div>`).join('') + `
+    <div class="ai-ing-total-row">
+      <span style="font-size:12px;font-weight:700;color:var(--text);">TOTAL</span>
+      <span id="detail-ing-total" style="font-size:14px;font-weight:800;color:var(--accent);"></span>
+    </div>`;
+}
+
+function _detailIngQty(idx, raw) {
+  const ing = _detail.ings[idx]; if (!ing) return;
+  ing.qty = Math.max(0, parseFloat(String(raw).replace(',', '.')) || 0);
+  ing.kcalTotal = Math.round(ing.kcal100 * ing.qty / 100);
+  const k = document.getElementById(`detail-ing-k-${idx}`);
+  if (k) k.textContent = `${fmtNum(ing.kcalTotal)} kcal`;
+  _detailRecalc();
+}
+
+function _detailIngRemove(idx) {
+  if (_detail.ings.length <= 1) return;
+  _detail.ings.splice(idx, 1);
+  _detailRenderIngs();
+  _detailRecalc();
+}
+
+async function _saveDetail() {
+  const d = _detail;
+  const btn = document.getElementById('detail-save');
+  if (!d || !btn || btn.disabled) return;
+  const c = _detailCompute();
+  if (!c.changed) return;
+  btn.disabled = true; btn.textContent = '⏳';
+  try {
+    const { data: { user } } = await sb.auth.getUser();
+    if (!user) throw new Error('non connecté');
+    const main = d.mainDesc.replace(_DETAIL_QTY_RE, `(${c.qty}${d.unit})`);
+    let note = '';
+    if (d.multi) note = _buildIngNote(d.ings);
+    else if (d.note) note = d.note.indexOf('→') > -1 ? _rescaleIngNote({ note: d.note, qty: d.qty, val: d.val }, c.qty, c.val) : d.note;
+    const payload = { desc: main + (note ? '||' + note : ''), val: c.val, prot: c.prot, gluc: c.gluc, lip: c.lip, qty: c.qty };
+    const { error } = await sb.from('entries').update(payload).eq('id', d.id).eq('user_id', user.id);
+    if (error) throw error;
+    haptic(10);
+    _closeDetailPopup();
+    loadData();
+    if (currentPage === 'bilan') loadBilan();
+    showToast('Modification enregistrée.', 'success');
+  } catch (err) {
+    console.error(err);
+    showToast('Erreur : ' + (err.message || err), 'error');
+    btn.textContent = 'Enregistrer';
+    _detailRecalc();
+  }
+}
+
+// Menu ⋯ du popup : actions secondaires.
+function _detailMenu(ev) {
+  const d = _detail; if (!d) return;
+  const actions = [];
+  if (d.type !== 'burn' || d.simple || d.multi) actions.push({ icon: 'sliders-horizontal', label: 'Plus de champs…', fn: `_closeDetailPopup();editEntry(${d.id})` });
+  if (d.type !== 'burn') actions.push({ icon: 'sparkles', label: 'Corriger via IA', fn: '_detailEditViaAI()' });
+  else actions.push({ icon: 'pencil', label: 'Modifier', fn: `_closeDetailPopup();editEntry(${d.id})` });
+  actions.push({ icon: 'move', label: 'Déplacer', fn: `_moveEntry(${d.id})` });
+  actions.push({ icon: 'copy', label: 'Copier vers un autre jour', fn: `_copyEntry(${d.id})` });
+  if (d.type === 'food' && !d.matchedFood) actions.push({ icon: 'package-plus', label: 'Ajouter à ma base', fn: '_detailSaveToBase()' });
+  actions.push({ icon: 'trash-2', label: 'Supprimer', fn: `_closeDetailPopup();del(${d.id})`, danger: true });
+  showCtxPopup(ev, actions);
+}
+
+function _detailEditViaAI() {
+  const d = _detail; if (!d) return;
+  _editViaAI(d.id, d.mainDesc, d.val, d.prot, d.gluc, d.lip, d.note);
+}
+
+function _detailSaveToBase() {
+  const d = _detail; if (!d) return;
+  const q = d.qty || d.entry?.qty || 0;
+  const per100 = x => q > 0 ? Math.round(x / q * 100 * 10) / 10 : x;
+  _saveToBase(d.name.replace(/\s*\(.*$/, '').trim(), q > 0 ? Math.round(d.val / q * 100) : 0, per100(d.prot), per100(d.gluc), per100(d.lip), q || 100);
+}
 
 function _parseNoteIngredients(note) {
   return note.replace(/~/g, '').split('|').map(l => l.trim()).filter(l => l && l.indexOf('→') > -1 && !l.toUpperCase().startsWith('TOTAL')).map((line) => {
@@ -8291,91 +8479,6 @@ function _parseNoteIngredients(note) {
   });
 }
 
-function _renderEntryIngTable(entryId, note) {
-  _entryIngredients = _parseNoteIngredients(note);
-  _rebuildEntryIngTable(entryId);
-}
-
-// Redesign du 11/09/2026 : réutilise le layout .ai-ing-row/.ai-ing-row-fields (styles.css) déjà
-// adopté le 10/09/2026 pour le même problème sur la liste d'ingrédients IA (rangée flex à 6
-// contrôles serrés sur une seule ligne — nom écrasé, rendu perçu comme "trop petit" sur mobile
-// étroit). Nom sur sa propre ligne, champs qté/kcal-100/total en grille 3 colonnes avec label
-// au-dessus (36px de hauteur mini par champ, contre les inputs 20-26px de large d'origine).
-function _rebuildEntryIngTable(entryId) {
-  const el = document.getElementById(`entry-ing-table-${entryId}`);
-  if (!el) return;
-  const rows = _entryIngredients.map((ing, i) => `
-    <div class="ai-ing-row">
-      <div class="ai-ing-row-top">
-        <span class="ai-ing-name">${escHtml(ing.name.replace(/\s*\(estimation\)\s*/i,'').trim())}</span>
-        <button type="button" class="ing-del-btn" onclick="_entryIngRemove('${entryId}',${i})" title="Supprimer cet ingrédient"
-          style="flex-shrink:0;width:26px;height:26px;padding:0;border:none;border-radius:50%;background:rgba(255,77,106,0.12);color:var(--danger);font-size:13px;line-height:1;cursor:pointer;">✕</button>
-      </div>
-      <div class="ai-ing-row-fields">
-        <label class="ai-ing-field"><span class="ai-ing-field-label">Qté (${ing.unit || 'g'})</span>
-          <input type="number" inputmode="decimal" value="${ing.qty}" min="0" step="1" onchange="_entryIngChange('${entryId}',${i},'qty',this.value)"></label>
-        <label class="ai-ing-field"><span class="ai-ing-field-label">Kcal/100${ing.unit || 'g'}</span>
-          <input type="number" inputmode="decimal" value="${ing.kcal100}" min="0" step="1" onchange="_entryIngChange('${entryId}',${i},'kcal100',this.value)"></label>
-        <label class="ai-ing-field"><span class="ai-ing-field-label">Kcal</span>
-          <input type="number" inputmode="decimal" value="${ing.kcalTotal}" min="0" step="1" onchange="_entryIngChange('${entryId}',${i},'kcalTotal',this.value)"></label>
-      </div>
-    </div>`).join('');
-  const total = _entryIngredients.reduce((s, i) => s + i.kcalTotal, 0);
-  el.innerHTML = rows + `
-    <div class="ai-ing-total-row">
-      <span style="font-size:12px;font-weight:700;color:var(--text);">TOTAL</span>
-      <span style="font-size:14px;font-weight:800;color:var(--accent);">${total} kcal</span>
-    </div>`;
-}
-
-function _entryIngChange(entryId, idx, field, rawVal) {
-  const val = parseFloat(rawVal) || 0;
-  const ing = _entryIngredients[idx];
-  if (field === 'qty') { ing.qty = val; ing.kcalTotal = Math.round(ing.kcal100 * val / 100); }
-  else if (field === 'kcal100') { ing.kcal100 = val; ing.kcalTotal = Math.round(val * ing.qty / 100); }
-  else if (field === 'kcalTotal') { ing.kcalTotal = val; ing.kcal100 = ing.qty > 0 ? Math.round(val / ing.qty * 100) : 0; }
-  _rebuildEntryIngTable(entryId);
-  // Show save button
-  const saveBtn = document.getElementById(`entry-ing-save-${entryId}`);
-  if (saveBtn) saveBtn.style.display = 'block';
-}
-
-function _entryIngRemove(entryId, idx) {
-  _entryIngredients.splice(idx, 1);
-  _rebuildEntryIngTable(entryId);
-  const saveBtn = document.getElementById(`entry-ing-save-${entryId}`);
-  if (saveBtn) saveBtn.style.display = 'block';
-}
-
-async function _saveIngEdits(entryId, origVal, origProt, origGluc, origLip) {
-  // Garde anti-double-tap posée avant le premier await (contrairement à l'ancien
-  // btn.disabled placé après 2 aller-retours réseau, laissant une fenêtre pour un second tap
-  // rapide) — même principe que les autres sauvegardes de l'app (audit du 11/09/2026).
-  const btn = document.getElementById(`entry-ing-save-${entryId}`);
-  if (btn) { if (btn.disabled) return; btn.textContent = '⏳'; btn.disabled = true; }
-  const { data: { user } } = await sb.auth.getUser();
-  if (!user) { if (btn) { btn.textContent = 'Enregistrer les modifications'; btn.disabled = false; } return; }
-  const totalKcal = _entryIngredients.reduce((s, i) => s + i.kcalTotal, 0);
-  const totalQty = _entryIngredients.reduce((s, i) => s + i.qty, 0);
-  // Rebuild note string — réutilise l'unité d'origine (g/ml, cl remonté en ml) plutôt qu'un "g"
-  // en dur : une note en ml/cl à l'origine (boisson) n'est plus réétiquetée "g" en la sauvegardant.
-  const newNote = _buildIngNote(_entryIngredients);
-  // Get current entry to update desc
-  const { data: entry } = await sb.from('entries').select('desc,prot,gluc,lip').eq('id', entryId).eq('user_id', user.id).single();
-  if (!entry) { if (btn) { btn.textContent = 'Enregistrer les modifications'; btn.disabled = false; } return; }
-  // Replace note in desc (format: "name (qty)||note")
-  const descParts = entry.desc.split('||');
-  const newDesc = descParts[0] + '||' + newNote;
-  // Scale macros proportionally
-  const ratio = origVal > 0 ? totalKcal / origVal : 1;
-  const newProt = Math.round(origProt * ratio * 10) / 10;
-  const newGluc = Math.round(origGluc * ratio * 10) / 10;
-  const newLip = Math.round(origLip * ratio * 10) / 10;
-  await sb.from('entries').update({ val: totalKcal, prot: newProt, gluc: newGluc, lip: newLip, desc: newDesc }).eq('id', entryId).eq('user_id', user.id);
-  _closeDetailPopup();
-  loadData();
-}
-
 // ── Helper fermeture popup ───────────────────────────────────────────────────
 let _isTogglingFav = false;
 async function _toggleFavFromPopup(foodId, entryId) {
@@ -8394,10 +8497,6 @@ async function _toggleFavFromPopup(foodId, entryId) {
   _closeDetailPopup();
   loadData();
   } finally { _isTogglingFav = false; }
-}
-
-function _saveToBaseBtn(btn) {
-  _saveToBase(btn.dataset.sname, btn.dataset.sk, btn.dataset.sp, btn.dataset.sg, btn.dataset.sl, btn.dataset.sqty);
 }
 
 function _saveToBase(name, kcal100, prot100, gluc100, lip100, defaultQty) {
@@ -8436,6 +8535,8 @@ function showCtxPopup(e, actions) {
 }
 
 function _closeDetailPopup() {
+  _detail = null;
+  closeCtxPopup();
   document.querySelectorAll('.entry-detail-popup,.entry-detail-overlay').forEach(e => e.remove());
   document.body.classList.remove('modal-open');
 }
@@ -8597,17 +8698,6 @@ async function _confirmCopyEntry() {
 
 // ── Modifier via IA ───────────────────────────────────────────────────────────
 let _editingEntryId = null;
-function _editViaAIBtn(btn) {
-  const id = parseInt(btn.dataset.entryId);
-  const mainDesc = btn.dataset.mainDesc;
-  const val = parseFloat(btn.dataset.val) || 0;
-  const prot = parseFloat(btn.dataset.prot) || 0;
-  const gluc = parseFloat(btn.dataset.gluc) || 0;
-  const lip = parseFloat(btn.dataset.lip) || 0;
-  const note = btn.dataset.note || '';
-  _editViaAI(id, mainDesc, val, prot, gluc, lip, note);
-}
-
 function _editViaAI(id, mainDesc, val, prot, gluc, lip, note) {
   _closeDetailPopup();
   _editingEntryId = id;

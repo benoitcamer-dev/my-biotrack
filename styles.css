@@ -1020,10 +1020,6 @@ border-top: 1px solid var(--border);
 }
 .action-cyan { background: linear-gradient(135deg,#0891b2,#06b6d4); }
 .action-purple { background: linear-gradient(135deg,#7c3aed,#a78bfa); }
-.action-red { background: linear-gradient(135deg,#dc2626,#ef4444); }
-.action-green { background: linear-gradient(135deg,#059669,#10b981); }
-.action-amber { background: linear-gradient(135deg,#b45309,#d97706); }
-.action-grey { background: linear-gradient(135deg,#374151,#4b5563); }
 
 /* ── Swipe sur les entrées du journal ─────────────────────────────────────── */
 .entry-swipe-actions {
@@ -1569,6 +1565,57 @@ body.modal-open::before {
   position: fixed; inset: 0; z-index: 299;
   background: rgba(0,0,0,0.4);
 }
+/* Popup détail = écran d'édition (refonte 07/12/2026) : titre + ☆ + ⋯, qté directe, Enregistrer */
+.entry-detail-head { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 6px; }
+.entry-detail-head .entry-detail-title { flex: 1; min-width: 0; margin-bottom: 0; padding-top: 8px; overflow-wrap: anywhere; }
+.detail-icon-btn {
+  flex-shrink: 0; width: 40px; height: 40px; border-radius: 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+  cursor: pointer; touch-action: manipulation;
+}
+.detail-icon-btn.is-on { color: #fbbf24; }
+.detail-qty {
+  display: grid; grid-template-columns: 52px 1fr 52px; gap: 8px; align-items: center;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+  padding: 8px; margin-bottom: 14px;
+}
+.detail-qty-btn {
+  height: 48px; border-radius: 12px; border: none; cursor: pointer;
+  background: var(--surface2); color: var(--text); font-size: 22px; font-weight: 700;
+  touch-action: manipulation;
+}
+.detail-qty-field { display: flex; align-items: baseline; justify-content: center; gap: 4px; }
+.detail-qty-field input {
+  width: 100%; max-width: 120px; text-align: center; background: none; border: none; outline: none;
+  font-size: 26px; font-weight: 800; color: var(--text); font-family: inherit; padding: 6px 0;
+}
+.detail-qty-field span { font-size: 15px; font-weight: 600; color: var(--muted); }
+.detail-ing-row {
+  display: grid; grid-template-columns: 1fr 84px 70px 28px; gap: 8px; align-items: center;
+  padding: 8px 0; border-bottom: 1px solid var(--border);
+}
+.detail-ing-name { font-size: 13px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.detail-ing-qty {
+  display: flex; align-items: center; gap: 3px; background: var(--surface2);
+  border: 1px solid var(--border2); border-radius: 10px; padding: 0 8px;
+}
+.detail-ing-qty input {
+  width: 100%; min-width: 0; height: 36px; background: none; border: none; outline: none;
+  text-align: right; font-size: 14px; font-weight: 700; color: var(--text); font-family: inherit;
+}
+.detail-ing-qty span { font-size: 12px; color: var(--muted); }
+.detail-ing-kcal { font-size: 12px; font-weight: 600; color: var(--muted); text-align: right; white-space: nowrap; }
+.detail-ing-del {
+  width: 28px; height: 28px; padding: 0; border: none; border-radius: 50%;
+  background: rgba(255,77,106,0.12); color: var(--danger); font-size: 13px; line-height: 1; cursor: pointer;
+}
+span.detail-ing-del { background: none; }
+.detail-save {
+  position: sticky; bottom: 0; width: 100%; margin-top: 4px;
+  box-shadow: 0 -10px 16px var(--surface2);
+}
+.detail-save:disabled { opacity: 0.4; cursor: default; }
 /* Mini popup contextuel pour actions sur éléments de liste */
 .ctx-popup {
   position: fixed;
