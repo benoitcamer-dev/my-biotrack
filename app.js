@@ -1446,6 +1446,117 @@ searchDebounceTimer = setTimeout(() => { startSearch(); }, 600);
 function showCustomFoodsSuggestions() {
 const div = document.getElementById('search-results');
 div.style.display = 'none';
+loadFrequentFoods(currentCat);
+}
+// ── Aliments fréquents (audit ajout 07/12/2026) ─────────────────────────────
+// 70 % des ajouts sont des aliments déjà saisis : à l'ouverture (recherche vide), on propose les
+// plus fréquents de ce repas sur 60 jours (repli : tous repas hors boissons). Le modèle de chaque
+// ligne est la DERNIÈRE entrée de cet aliment : [+] la recopie telle quelle (même qté/unité, donc
+// cuillères et portions comprises), un tap sur la ligne remplit le formulaire pour ajuster.
+let _freqCache = {}, _freqToken = 0;
+function _freqLabel(desc) {
+  let s = String(desc).split('||')[0];
+  s = s.split(' · ')[0];                 // boissons : « Bière · 1 pinte (50cl) »
+  return s.replace(/\s*\([^)]*\)\s*$/, '').trim();
+}
+function _freqMeta(desc) {
+  const m = String(desc).split('||')[0].match(/\(([^)]*)\)\s*$/);
+  return m ? m[1] : '';
+}
+async function loadFrequentFoods(cat) {
+  if (!cat || cat === 'Sport') return;
+  const token = ++_freqToken;
+  if (_freqCache[cat]) renderFrequentFoods(cat);
+  try {
+    const { data: { user } } = await sb.auth.getUser();
+    if (!user) return;
+    const since = dateToStr(new Date(Date.now() - 60 * 864e5));
+    const cols = 'id,desc,category,val,prot,gluc,lip,qty,kcal_100,date';
+    const q = (onlyCat) => {
+      let r = sb.from('entries').select(cols).eq('user_id', user.id).eq('type', 'food').gte('date', since);
+      r = onlyCat ? r.eq('category', cat) : r.neq('category', 'Boissons');
+      return r.order('date', { ascending: false }).order('id', { ascending: false }).limit(600);
+    };
+    const build = (rows) => {
+      const map = new Map();
+      for (const e of rows || []) {
+        if (!e.desc || e.desc.startsWith('📚') || e.desc.includes('||')) continue;
+        const label = _freqLabel(e.desc);
+        if (!label) continue;
+        const key = normalize(label);
+        const g = map.get(key);
+        if (g) g.n++; else map.set(key, { label, n: 1, tpl: e }); // 1re vue = la plus récente
+      }
+      return [...map.values()].sort((a, b) => b.n - a.n || (b.tpl.date > a.tpl.date ? 1 : -1));
+    };
+    let list = build((await q(true)).data);
+    if (list.length < 4 && cat !== 'Boissons') {
+      const seen = new Set(list.map(x => normalize(x.label)));
+      list = list.concat(build((await q(false)).data).filter(x => !seen.has(normalize(x.label))));
+    }
+    if (token !== _freqToken) return;
+    _freqCache[cat] = list.slice(0, 8);
+    renderFrequentFoods(cat);
+  } catch (e) { console.warn('loadFrequentFoods:', e); }
+}
+function renderFrequentFoods(cat) {
+  // Ne rien écraser si l'utilisateur a commencé à chercher, choisi un aliment ou changé de repas
+  // (pas de test « modale ouverte » : openModal() appelle ceci avant d'ajouter la classe open,
+  // et le cache doit s'afficher sans attendre la requête)
+  if (currentCat !== cat || editingId) return;
+  if (document.getElementById('in-desc').value.trim()) return;
+  const list = _freqCache[cat] || [];
+  const div = document.getElementById('search-results');
+  const old = div.querySelector('.freq-block'); if (old) old.remove();
+  if (!list.length) return;
+  const rows = list.map((f, i) => `<div class="result-item freq-item" onclick="event.stopPropagation();pickFrequentFood(${i})">
+<div class="freq-info"><div class="result-name">${escHtml(f.label)}</div>
+<div class="result-kcal">${escHtml(_freqMeta(f.tpl.desc))} · ${f.tpl.val} kcal</div></div>
+<button class="freq-add" title="Ajouter ${escHtml(f.label)}" aria-label="Ajouter ${escHtml(f.label)}" onclick="event.stopPropagation();quickAddFrequent(${i},this)"><i data-lucide="plus" class="lc-icon"></i></button>
+</div>`).join('');
+  const block = `<div class="freq-block"><div class="freq-title">Fréquents · ${escHtml(cat)}</div>${rows}</div>`;
+  if (cat === 'Boissons') div.insertAdjacentHTML('afterbegin', block);
+  else div.innerHTML = block;
+  div.style.display = 'block';
+}
+async function quickAddFrequent(i, btn) {
+  const f = (_freqCache[currentCat] || [])[i];
+  if (!f || btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const { data: { user } } = await sb.auth.getUser();
+    if (!user) return;
+    const t = f.tpl;
+    const payload = { user_id: user.id, type: 'food', category: currentCat, desc: t.desc, val: t.val,
+      prot: t.prot, gluc: t.gluc, lip: t.lip, qty: t.qty, kcal_100: t.kcal_100,
+      date: document.getElementById('in-entry-date').value || journalDateStr() };
+    const { data, error } = await sb.from('entries').insert([payload]).select('id').single();
+    if (error) { showToast('Erreur : ' + error.message, 'error'); return; }
+    haptic(10);
+    if (payload.date !== journalDateStr()) {
+      journalDate = strToDate(payload.date);
+      localStorage.setItem('bt_journal_date', payload.date);
+      updateJournalDateUI();
+    }
+    loadData();
+    if (currentPage === 'bilan') loadBilan();
+    showAddedUndoToast(f.label, data.id);
+  } finally { btn.disabled = false; }
+}
+function pickFrequentFood(i) {
+  const f = (_freqCache[currentCat] || [])[i];
+  if (!f) return;
+  const t = f.tpl, name = f.label, n = normalize(name);
+  const cf = customFoods.find(x => normalize(x.name) === n);
+  const drink = DRINK_DB.find(a => normalize(a.name) === n);
+  if (cf) fillFoodWithUnit(cf);
+  else if (drink) fillDrink(drink.name, drink.k, drink.pr, drink.gl, drink.lp, drink.defaultQty, drink.kind);
+  else {
+    const q = t.qty || 100, r = 100 / q;
+    fillFood(name, t.kcal_100 != null ? t.kcal_100 : Math.round(t.val * r), round1(t.prot * r), round1(t.gluc * r), round1(t.lip * r));
+  }
+  // Reprendre la dernière quantité saisie (sauf boissons en portions, gérées par leur propre ligne)
+  if (t.qty && !_drinkPortionQty) { document.getElementById('in-qty').value = t.qty; recalc(); }
 }
 function _pickCustomFood(el) {
   fillFoodWithUnit({
@@ -1559,9 +1670,12 @@ const listHtml = _drinkListOpen ? DRINK_DB.map(a => `<div class="result-item" on
 <div class="result-kcal">${a.k} kcal/100ml</div>
 </div>`).join('') : '';
 div.innerHTML = quickBtns + `<div class="result-item" onclick="event.stopPropagation();toggleDrinkList()"><div class="result-name" style="color:var(--muted);">${_drinkListOpen ? '▾ Masquer' : '▸ Afficher'} les boissons courantes (${DRINK_DB.length})</div></div>` + listHtml;
+if (_freqCache['Boissons']) renderFrequentFoods('Boissons'); // garder les fréquents après repli/dépli de la liste
+if (!_drinkToggling) loadFrequentFoods('Boissons');
 }
+let _drinkToggling = false;
 let _drinkListOpen = false;
-function toggleDrinkList() { _drinkListOpen = !_drinkListOpen; showDrinkSuggestions(); }
+function toggleDrinkList() { _drinkListOpen = !_drinkListOpen; _drinkToggling = true; showDrinkSuggestions(); _drinkToggling = false; }
 function startSearch() {
 const v = document.getElementById('in-desc').value.trim();
 if (!v) { if (currentCat === 'Sport') showAllSports(); else if (currentCat === 'Boissons') showDrinkSuggestions(); else showCustomFoodsSuggestions(); return; }
@@ -5465,7 +5579,8 @@ function showAddedUndoToast(label, id) {
   toast.querySelector('.added-toast-undo').dataset.id = id;
   document.body.appendChild(toast);
   haptic(6);
-  setTimeout(() => { if (toast.parentNode) toast.remove(); }, 4000);
+  // 7 s : à 4 s, le bandeau disparaissait avant qu'on ait le temps d'atteindre « Annuler » (test live 07/12)
+  setTimeout(() => { if (toast.parentNode) toast.remove(); }, 7000);
 }
 async function undoAdd(btn) {
   const toast = btn.closest('.added-toast');

@@ -2333,3 +2333,10 @@ margin-left: 4px;
 .added-toast { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 600; display: flex; align-items: center; gap: 12px; max-width: 92vw; padding: 8px 8px 8px 16px; border-radius: 20px; background: var(--surface); border: 1px solid var(--green); color: var(--text); font-size: 13px; font-weight: 600; box-shadow: 0 4px 20px rgba(0,0,0,0.35); animation: fadeUp 0.2s ease; }
 .added-toast-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .added-toast-undo { flex-shrink: 0; min-height: 36px; padding: 6px 14px; border: none; border-radius: 14px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+/* Aliments fréquents en tête de l'ajout (audit ajout 07/12/2026) */
+.freq-title { font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); padding: 10px 12px 4px; }
+.freq-item { display: flex; align-items: center; gap: 8px; padding-top: 6px; padding-bottom: 6px; }
+.freq-info { flex: 1; min-width: 0; }
+.freq-info .result-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.freq-add { flex-shrink: 0; width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--accent-border-soft); background: var(--accent-bg-soft); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
+.freq-add:disabled { opacity: 0.5; }
