@@ -883,6 +883,9 @@ overscroll-behavior: contain;
    absolue, ~300px) est ouvert, la feuille reprend toute la hauteur, sinon il serait rogné
    par le scroll d'une feuille courte. */
 .settings-sheet.sheet-fit { height: auto; border-radius: 28px 28px 0 0; }
+/* .edit-fit (07/12/2026) : même principe pour modal-add ouverte en modification (« Plus de
+   champs » du popup d'entrée) — pas de liste de recherche, contenu court. */
+.modal-sheet.edit-fit { height: auto; border-radius: 28px 28px 0 0; }
 .settings-sheet.sheet-fit:has(.cal-dropdown.open) { height: var(--app-height, 100dvh); }
 @keyframes slideUp { from { transform:translateY(100%); } to { transform:translateY(0); } }
 @keyframes fabItemIn { from { opacity: 0; transform: translateY(16px) scale(0.85); } to { opacity: 1; transform: translateY(0) scale(1); } }

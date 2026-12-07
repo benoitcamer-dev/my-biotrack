@@ -904,6 +904,9 @@ overscroll-behavior: contain;
    absolue, ~300px) est ouvert, la feuille reprend toute la hauteur, sinon il serait rogné
    par le scroll d'une feuille courte. */
 .settings-sheet.sheet-fit { height: auto; border-radius: 28px 28px 0 0; }
+/* .edit-fit (07/12/2026) : même principe pour modal-add ouverte en modification (« Plus de
+   champs » du popup d'entrée) — pas de liste de recherche, contenu court. */
+.modal-sheet.edit-fit { height: auto; border-radius: 28px 28px 0 0; }
 .settings-sheet.sheet-fit:has(.cal-dropdown.open) { height: var(--app-height, 100dvh); }
 @keyframes slideUp { from { transform:translateY(100%); } to { transform:translateY(0); } }
 @keyframes fabItemIn { from { opacity: 0; transform: translateY(16px) scale(0.85); } to { opacity: 1; transform: translateY(0) scale(1); } }
@@ -2670,8 +2673,7 @@ onkeydown="if(event.key==='Enter'){event.preventDefault();startSearch();this.blu
 <div class="modal-sticky-footer">
 <div class="calc-result"><div class="big" id="calc-res">0 kcal</div><div class="sub" id="calc-sub">pour 100g</div></div>
 <button class="btn-primary" id="submit-btn" onclick="submitEntry()">Valider</button>
-<button class="btn-cancel" id="cancel-edit-btn" style="display:none;" onclick="cancelEdit()">Annuler la modification</button>
-<button class="btn-cancel" onclick="closeModal()">Fermer</button>
+<button class="btn-cancel" id="close-add-btn" onclick="closeModal()">Fermer</button>
 </div>
 </div>
 </div>
@@ -4755,7 +4757,6 @@ function closeRecipesModal() {
 function resetModalForm() {
 editingId = null; _editingNote = null;
 document.getElementById('submit-btn').textContent = 'Valider';
-document.getElementById('cancel-edit-btn').style.display = 'none';
 document.getElementById('in-desc').value = '';
 document.getElementById('in-kcal').value = '';
 document.getElementById('in-p').value = '0';
@@ -4830,8 +4831,9 @@ function closeModal() {
   document.getElementById('modal-add').classList.remove('open');
   document.body.classList.remove('modal-open');
   const _fab = document.getElementById('fab-btn'); if (_fab) _fab.style.display = '';
+  document.querySelector('#modal-add .modal-sheet')?.classList.remove('edit-fit');
+  const _closeBtn = document.getElementById('close-add-btn'); if (_closeBtn) _closeBtn.style.display = '';
   editingId = null; _currentFoodUnit = null; _currentDrinkUnit = 'ml'; _drinkPortionQty = null; const pr = document.getElementById('drink-portions-row'); if (pr) pr.style.display = 'none'; }
-function cancelEdit() { editingId = null; _editingNote = null; document.getElementById('cancel-edit-btn').style.display = 'none'; document.getElementById('submit-btn').textContent = 'Valider'; closeModal(); }
 function onSearchInput() {
 clearTimeout(searchDebounceTimer);
 const v = document.getElementById('in-desc').value.trim();
@@ -6440,10 +6442,18 @@ if (drinkM) {
 }
 }
 document.getElementById('submit-btn').textContent = 'Enregistrer';
-document.getElementById('cancel-edit-btn').style.display = 'block';
+// Formulaire « Plus de champs » (audit du 07/12/2026, L3) : date de l'entrée pré-remplie (le
+// champ restait vide « jj/mm/aaaa »), feuille à la hauteur de son contenu (.edit-fit, plus de
+// grand vide), un seul moyen de fermer (×) et focus sur la quantité.
+const _dateIn = document.getElementById('in-entry-date');
+_dateIn.value = entry.date || journalDateStr();
+_dateIn.style.color = 'var(--text)';
+document.getElementById('close-add-btn').style.display = 'none';
+document.querySelector('#modal-add .modal-sheet').classList.add('edit-fit');
 document.getElementById('search-results').style.display = 'none';
 recalc();
 document.getElementById('modal-add').classList.add('open');
+setTimeout(() => { const qi = document.getElementById('in-qty'); if (qi && qi.offsetParent) { qi.focus(); qi.select(); } }, 300);
 // openModal() pose ces deux états à l'ouverture (voir plus bas) — editEntry() rouvre le même
 // modal-add par un autre chemin (souvent juste après _closeDetailPopup(), qui vient de RETIRER
 // 'modal-open') et les oubliait : le FAB "+" restait visible/cliquable par-dessus le formulaire
@@ -8313,6 +8323,7 @@ function _detailCompute() {
       changed: Math.abs(q - d.qty) > 1e-9 && q > 0 };
   }
   if (d.multi) {
+    if (JSON.stringify(d.ings) === d.origIngs) return { qty: round1(d.ings.reduce((s, i) => s + i.qty, 0)), val: d.val, prot: d.prot, gluc: d.gluc, lip: d.lip, changed: false };
     const val = d.ings.reduce((s, i) => s + i.kcalTotal, 0);
     const qty = round1(d.ings.reduce((s, i) => s + i.qty, 0));
     const r = d.val > 0 ? val / d.val : 1;

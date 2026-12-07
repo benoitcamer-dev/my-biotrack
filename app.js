@@ -1360,7 +1360,6 @@ function closeRecipesModal() {
 function resetModalForm() {
 editingId = null; _editingNote = null;
 document.getElementById('submit-btn').textContent = 'Valider';
-document.getElementById('cancel-edit-btn').style.display = 'none';
 document.getElementById('in-desc').value = '';
 document.getElementById('in-kcal').value = '';
 document.getElementById('in-p').value = '0';
@@ -1435,8 +1434,9 @@ function closeModal() {
   document.getElementById('modal-add').classList.remove('open');
   document.body.classList.remove('modal-open');
   const _fab = document.getElementById('fab-btn'); if (_fab) _fab.style.display = '';
+  document.querySelector('#modal-add .modal-sheet')?.classList.remove('edit-fit');
+  const _closeBtn = document.getElementById('close-add-btn'); if (_closeBtn) _closeBtn.style.display = '';
   editingId = null; _currentFoodUnit = null; _currentDrinkUnit = 'ml'; _drinkPortionQty = null; const pr = document.getElementById('drink-portions-row'); if (pr) pr.style.display = 'none'; }
-function cancelEdit() { editingId = null; _editingNote = null; document.getElementById('cancel-edit-btn').style.display = 'none'; document.getElementById('submit-btn').textContent = 'Valider'; closeModal(); }
 function onSearchInput() {
 clearTimeout(searchDebounceTimer);
 const v = document.getElementById('in-desc').value.trim();
@@ -3045,10 +3045,18 @@ if (drinkM) {
 }
 }
 document.getElementById('submit-btn').textContent = 'Enregistrer';
-document.getElementById('cancel-edit-btn').style.display = 'block';
+// Formulaire « Plus de champs » (audit du 07/12/2026, L3) : date de l'entrée pré-remplie (le
+// champ restait vide « jj/mm/aaaa »), feuille à la hauteur de son contenu (.edit-fit, plus de
+// grand vide), un seul moyen de fermer (×) et focus sur la quantité.
+const _dateIn = document.getElementById('in-entry-date');
+_dateIn.value = entry.date || journalDateStr();
+_dateIn.style.color = 'var(--text)';
+document.getElementById('close-add-btn').style.display = 'none';
+document.querySelector('#modal-add .modal-sheet').classList.add('edit-fit');
 document.getElementById('search-results').style.display = 'none';
 recalc();
 document.getElementById('modal-add').classList.add('open');
+setTimeout(() => { const qi = document.getElementById('in-qty'); if (qi && qi.offsetParent) { qi.focus(); qi.select(); } }, 300);
 // openModal() pose ces deux états à l'ouverture (voir plus bas) — editEntry() rouvre le même
 // modal-add par un autre chemin (souvent juste après _closeDetailPopup(), qui vient de RETIRER
 // 'modal-open') et les oubliait : le FAB "+" restait visible/cliquable par-dessus le formulaire
@@ -4918,6 +4926,7 @@ function _detailCompute() {
       changed: Math.abs(q - d.qty) > 1e-9 && q > 0 };
   }
   if (d.multi) {
+    if (JSON.stringify(d.ings) === d.origIngs) return { qty: round1(d.ings.reduce((s, i) => s + i.qty, 0)), val: d.val, prot: d.prot, gluc: d.gluc, lip: d.lip, changed: false };
     const val = d.ings.reduce((s, i) => s + i.kcalTotal, 0);
     const qty = round1(d.ings.reduce((s, i) => s + i.qty, 0));
     const r = d.val > 0 ? val / d.val : 1;
