@@ -8575,14 +8575,12 @@ function _moveCopyEntry(id) {
     <div style="font-size:13px;color:var(--muted);margin-bottom:16px;overflow-wrap:anywhere;">${escHtml((entry.desc || '').split('||')[0])}</div>
     ${isSport ? '' : `
     <div style="margin-bottom:12px;">
-      <label class="eyebrow-label-block" for="mc-cat">Catégorie</label>
-      <select id="mc-cat" style="width:100%;background:var(--surface2);border:1px solid var(--border2);border-radius:12px;padding:10px 14px;font-size:14px;color:var(--text);font-family:'Inter',sans-serif;outline:none;">
-        <option value="Petit-déjeuner">Petit-déjeuner</option>
-        <option value="Déjeuner">Déjeuner</option>
-        <option value="Dîner">Dîner</option>
-        <option value="Snack">Snack</option>
-        <option value="Boissons">Boissons</option>
-      </select>
+      <div class="eyebrow-label-block">Moment</div>
+      <input type="hidden" id="mc-cat">
+      <div id="mc-moments" role="group" aria-label="Moment de la journée" style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;">
+        ${[['Petit-déjeuner','P-déj'],['Déjeuner','Déj'],['Dîner','Dîner'],['Snack','Snack'],['Boissons','Boissons']].map(([v, l]) =>
+          `<button type="button" data-cat="${v}" aria-pressed="false" onclick="_mcPickMoment('${v}')" style="min-height:44px;padding:0 2px;border-radius:12px;border:1px solid var(--border2);background:var(--surface2);color:var(--text);font-size:13px;font-weight:600;font-family:'Inter',sans-serif;cursor:pointer;">${l}</button>`).join('')}
+      </div>
     </div>
     `}
     <div style="margin-bottom:16px;">
@@ -8601,9 +8599,23 @@ function _moveCopyEntry(id) {
 
   // Pré-rempli avec la catégorie actuelle, mais la date du jour (pas celle de l'entrée
   // d'origine) — cas d'usage le plus fréquent : reporter un repas déjà saisi vers aujourd'hui.
-  if (!isSport) document.getElementById('mc-cat').value = entry.category;
+  if (!isSport) _mcPickMoment(entry.category);
   document.getElementById('mc-date').value = todayStr();
   _updateTodayBadge('mc-date', 'mc-date-badge');
+}
+// Moment de la journée en boutons visibles (demande du 07/12/2026 : la liste déroulante
+// « Catégorie » cachait le choix). La valeur retenue reste dans le champ caché #mc-cat.
+function _mcPickMoment(cat) {
+  const inp = document.getElementById('mc-cat');
+  if (!inp) return;
+  inp.value = cat;
+  document.querySelectorAll('#mc-moments button').forEach(b => {
+    const on = b.dataset.cat === cat;
+    b.setAttribute('aria-pressed', on);
+    b.style.background = on ? 'var(--accent)' : 'var(--surface2)';
+    b.style.borderColor = on ? 'var(--accent)' : 'var(--border2)';
+    b.style.color = on ? '#fff' : 'var(--text)';
+  });
 }
 // Anciens points d'entrée (menu, balayage) : même popup.
 function _moveEntry(id) { _moveCopyEntry(id); }
