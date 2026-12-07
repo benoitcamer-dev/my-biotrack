@@ -4706,7 +4706,7 @@ function closeRecipesModal() {
   document.body.classList.remove('modal-open');
 }
 function resetModalForm() {
-editingId = null;
+editingId = null; _editingNote = null;
 document.getElementById('submit-btn').textContent = 'Valider';
 document.getElementById('cancel-edit-btn').style.display = 'none';
 document.getElementById('in-desc').value = '';
@@ -4784,7 +4784,7 @@ function closeModal() {
   document.body.classList.remove('modal-open');
   const _fab = document.getElementById('fab-btn'); if (_fab) _fab.style.display = '';
   editingId = null; _currentFoodUnit = null; _currentDrinkUnit = 'ml'; _drinkPortionQty = null; const pr = document.getElementById('drink-portions-row'); if (pr) pr.style.display = 'none'; }
-function cancelEdit() { editingId = null; document.getElementById('cancel-edit-btn').style.display = 'none'; document.getElementById('submit-btn').textContent = 'Valider'; closeModal(); }
+function cancelEdit() { editingId = null; _editingNote = null; document.getElementById('cancel-edit-btn').style.display = 'none'; document.getElementById('submit-btn').textContent = 'Valider'; closeModal(); }
 function onSearchInput() {
 clearTimeout(searchDebounceTimer);
 const v = document.getElementById('in-desc').value.trim();
@@ -6278,7 +6278,12 @@ resetModalForm();
 editingId = entry.id;
 currentCat = entry.category;
 const isSport = entry.type === 'burn', isDrink = entry.category === 'Boissons';
-const rawD = entry.desc || '';
+// La note d'ingrédients IA ("nom (qté)||ingr → kcal | … | TOTAL") est mise de côté puis
+// réattachée par submitEntry() (mise à l'échelle si qté/kcal changent) : avant, l'enregistrement
+// réécrivait desc = "nom (qté)" et la note était perdue (audit du 07/12/2026, bug 1).
+const _descParts = (entry.desc || '').split('||');
+const rawD = _descParts[0];
+_editingNote = _descParts[1] ? { note: _descParts[1], val: entry.val || 0 } : null;
 const qtyMatch = rawD.match(/(\d+(?:[.,]\d+)?)\s*(min|g|ml)/i);
 // Boisson : "Bière 6° · 2 pintes (100cl)" -> nom "Bière 6°", unité cl/ml, nombre de portions. Sans ça, le nom
 // gardait "· 2 pintes" (dupliqué à l'enregistrement) et la quantité en cl était relue comme des ml (kcal/100 ×10).
@@ -6297,6 +6302,7 @@ if (entry.qty != null) {
   const matchedFood = customFoods.find(f => f.name.toLowerCase() === cleanLabel.toLowerCase());
   qty = matchedFood?.default_qty || 100;
 }
+if (_editingNote) _editingNote.qty = qty;
 document.getElementById('modal-title').textContent = isSport ? 'Modifier activité' : 'Modifier entrée';
 _currentDrinkUnit = drinkIsCl ? 'cl' : 'ml';
 document.getElementById('label-qty').textContent = isSport ? 'Durée (min)' : (isDrink ? (drinkIsCl ? 'Total (cl)' : 'Quantité (ml)') : 'Quantité (g)');
@@ -6397,6 +6403,39 @@ document.getElementById('modal-add').classList.add('open');
 // d'édition, et le scroll du fond (liste du journal) restait actif sous la modale.
 document.body.classList.add('modal-open');
 const _fabEdit = document.getElementById('fab-btn'); if (_fabEdit) _fabEdit.style.display = 'none';
+}
+let _editingNote = null; // { note, qty, val } de l'entrée en cours d'édition (voir editEntry)
+// Recompose une note d'ingrédients au format lu par _parseNoteIngredients().
+function _buildIngNote(ings) {
+  const total = ings.reduce((s, i) => s + i.kcalTotal, 0);
+  return ings.map(i => `${i.name} ${i.qty}${i.unit || 'g'} → ${i.kcalTotal}kcal · ${i.kcal100}kcal/100${i.unit || 'g'}`).join(' | ') + ` | TOTAL : ${total}kcal`;
+}
+// Met la note à l'échelle de la nouvelle qté / des nouvelles kcal ; inchangée si rien n'a bougé.
+function _rescaleIngNote(orig, newQty, newVal) {
+  const qtyR = orig.qty > 0 && newQty > 0 ? newQty / orig.qty : 1;
+  const valR = orig.val > 0 ? newVal / orig.val : 1;
+  if (Math.abs(qtyR - 1) < 1e-6 && Math.abs(valR - 1) < 1e-6) return orig.note;
+  const ings = _parseNoteIngredients(orig.note);
+  if (!ings.length) return orig.note;
+  ings.forEach(i => {
+    i.qty = Math.round(i.qty * qtyR);
+    i.kcalTotal = Math.round(i.kcalTotal * valR);
+    i.kcal100 = i.qty > 0 ? Math.round(i.kcalTotal / i.qty * 100) : i.kcal100;
+  });
+  // Arrondis : le dernier ingrédient absorbe l'écart pour que TOTAL = val enregistrée.
+  const diff = newVal - ings.reduce((s, i) => s + i.kcalTotal, 0);
+  if (diff) { const last = ings[ings.length - 1]; last.kcalTotal = Math.max(0, last.kcalTotal + diff); if (last.qty > 0) last.kcal100 = Math.round(last.kcalTotal / last.qty * 100); }
+  return _buildIngNote(ings);
+}
+// Aligne la note IA (1 ingrédient) et la valeur enregistrée : val = round(kcal/100 × qté) pouvait
+// différer d'1 kcal du TOTAL de la note (bug 4 de l'audit du 07/12/2026). Qté inchangée -> le total
+// de la note fait foi ; qté modifiée -> la note est mise à l'échelle de la nouvelle valeur.
+function _alignAINote(note, q, val) {
+  const ings = note ? _parseNoteIngredients(note) : [];
+  if (!ings.length) return { note, val };
+  const sumQ = ings.reduce((s, i) => s + i.qty, 0), sumK = ings.reduce((s, i) => s + i.kcalTotal, 0);
+  if (Math.abs(q - sumQ) < 0.5) return { note: _buildIngNote(ings), val: sumK };
+  return { note: _rescaleIngNote({ note, qty: sumQ, val: sumK }, q, val), val };
 }
 let _isSubmitting = false;
 async function submitEntry() {
@@ -6510,6 +6549,7 @@ descFinal = `${descName} · ${portionsStr} (${q}${unit})`;
 const unitLbl = _currentFoodUnit ? `${q} ${_currentFoodUnit.label === 'cac' ? 'c.café' : _currentFoodUnit.label === 'cas' ? 'c.soupe' : _currentFoodUnit.label}` : `${q}${unitDisplay}`;
 descFinal = `${descName} (${unitLbl})`;
 }
+if (editingId && _editingNote) descFinal += '||' + _rescaleIngNote(_editingNote, q, Math.round(val));
 const payload = {
 user_id: user.id,
 type: isSport ? 'burn' : 'food',
@@ -7945,7 +7985,7 @@ function showMealCtxMenu(e, cat, hasItems, isFood) {
   setTimeout(() => document.addEventListener('click', closeMealCtxMenu, { once: true }), 10);
 }
 
-// Swipe supprimé — actions via popup de détail
+// Actions sur une entrée : popup de détail (tap) et balayage Copier/Supprimer (initEntrySwipe)
 
 // ── Swipe gauche/droite sur le journal pour changer de jour ──────────────────
 (function() {
@@ -8319,7 +8359,7 @@ async function _saveIngEdits(entryId, origVal, origProt, origGluc, origLip) {
   const totalQty = _entryIngredients.reduce((s, i) => s + i.qty, 0);
   // Rebuild note string — réutilise l'unité d'origine (g/ml, cl remonté en ml) plutôt qu'un "g"
   // en dur : une note en ml/cl à l'origine (boisson) n'est plus réétiquetée "g" en la sauvegardant.
-  const newNote = _entryIngredients.map(i => `${i.name} ${i.qty}${i.unit || 'g'} → ${i.kcalTotal}kcal · ${i.kcal100}kcal/100${i.unit || 'g'}`).join(' | ') + ` | TOTAL : ${totalKcal}kcal`;
+  const newNote = _buildIngNote(_entryIngredients);
   // Get current entry to update desc
   const { data: entry } = await sb.from('entries').select('desc,prot,gluc,lip').eq('id', entryId).eq('user_id', user.id).single();
   if (!entry) { if (btn) { btn.textContent = 'Enregistrer les modifications'; btn.disabled = false; } return; }
@@ -8543,6 +8583,8 @@ async function _confirmCopyEntry() {
     prot: entry.prot,
     gluc: entry.gluc,
     lip: entry.lip,
+    qty: entry.qty ?? null,
+    kcal_100: entry.kcal_100 ?? null,
     date: date
   }]);
   document.querySelectorAll('.entry-detail-popup,.entry-detail-overlay').forEach(e => e.remove());
@@ -8624,13 +8666,16 @@ async function _confirmAIEdit() {
   // branche "food" de la réponse IA, jamais réinitialisée par une réponse "sport" — sans
   // cette garde, une note food périmée d'un échange précédent pouvait s'accrocher à une
   // entrée sport (audit du 11/09/2026).
-  const aiNote = isSport ? '' : (_aiLastFoodNote || '');
+  const _al = _alignAINote(isSport ? '' : (_aiLastFoodNote || ''), q, val);
+  const aiNote = _al.note;
   const desc = aiNote ? `${label} (${q}${isSport?'min':'g'})||${aiNote}` : `${label} (${q}${isSport?'min':'g'})`;
 
   const { data: { user } } = await sb.auth.getUser();
   await sb.from('entries').update({
     desc,
-    val,
+    val: _al.val,
+    qty: isSport ? null : q,
+    kcal_100: isSport ? null : k,
     prot: isSport ? 0 : Math.round(p * factor * 10) / 10,
     gluc: isSport ? 0 : Math.round(g * factor * 10) / 10,
     lip: isSport ? 0 : Math.round(l * factor * 10) / 10,
@@ -10198,7 +10243,7 @@ async function addAIEntry() {
       }]);
     }
   } else {
-    let desc;
+    let desc, valIns = val;
     if (isSport && _aiLastSportData?.is_walk && _aiLastSportData?.walk_steps?.length >= 2) {
       const p2 = _aiLastSportData;
       const spd = p2.walk_speed_kmh || WALK_DEFAULT_SPEED;
@@ -10212,14 +10257,18 @@ async function addAIEntry() {
     } else if (isSport) {
       desc = `${label} (${q}${unit})`;
     } else {
-      desc = aiNote ? `${label} (${q}${unit})||${aiNote}` : `${label} (${q}${unit})`;
+      const _al = _alignAINote(aiNote, q, val);
+      valIns = _al.val;
+      desc = _al.note ? `${label} (${q}${unit})||${_al.note}` : `${label} (${q}${unit})`;
     }
     await sb.from('entries').insert([{
       user_id: user.id,
       type: isSport ? 'burn' : 'food',
       category: selectedCat,
       desc,
-      val,
+      val: valIns,
+      qty: isSport ? null : q,
+      kcal_100: isSport ? null : k,
       prot: isSport ? 0 : round1(p * factor),
       gluc: isSport ? 0 : round1(g * factor),
       lip: isSport ? 0 : round1(l * factor),
