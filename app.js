@@ -1359,7 +1359,7 @@ function closeRecipesModal() {
 }
 function resetModalForm() {
 editingId = null; _editingNote = null;
-document.getElementById('submit-btn').textContent = 'Valider';
+document.getElementById('submit-btn').textContent = 'Ajouter';
 document.getElementById('in-desc').value = '';
 document.getElementById('in-kcal').value = '';
 document.getElementById('in-p').value = '0';
@@ -1402,6 +1402,7 @@ document.getElementById('macro-fields').style.display = (isSport || isDrink) ? '
 // champs pas encore scrollés. Voir commentaire CSS de .static-footer.
 document.querySelector('#modal-add .modal-sheet').classList.toggle('static-footer', isSport);
 resetModalForm();
+_setAddLayout(true);
 const _modalTitleEl = document.getElementById('modal-title');
 if (isSport) _modalTitleEl.innerHTML = '<i data-lucide="activity" class="lc-icon-sm"></i> Activité physique';
 else _modalTitleEl.textContent = '+ ' + cat;
@@ -1435,12 +1436,11 @@ function closeModal() {
   document.body.classList.remove('modal-open');
   const _fab = document.getElementById('fab-btn'); if (_fab) _fab.style.display = '';
   document.querySelector('#modal-add .modal-sheet')?.classList.remove('edit-fit');
-  const _closeBtn = document.getElementById('close-add-btn'); if (_closeBtn) _closeBtn.style.display = '';
   editingId = null; _currentFoodUnit = null; _currentDrinkUnit = 'ml'; _drinkPortionQty = null; const pr = document.getElementById('drink-portions-row'); if (pr) pr.style.display = 'none'; }
 function onSearchInput() {
 clearTimeout(searchDebounceTimer);
 const v = document.getElementById('in-desc').value.trim();
-if (!v) { if (currentCat === 'Sport') showAllSports(); else if (currentCat === 'Boissons') showDrinkSuggestions(); else showCustomFoodsSuggestions(); return; }
+if (!v) { _addBackToPicking(); if (currentCat === 'Sport') showAllSports(); else if (currentCat === 'Boissons') showDrinkSuggestions(); else showCustomFoodsSuggestions(); return; }
 searchDebounceTimer = setTimeout(() => { startSearch(); }, 600);
 }
 function showCustomFoodsSuggestions() {
@@ -1906,6 +1906,7 @@ document.getElementById('in-g').value = gl;
 document.getElementById('in-l').value = lp;
 document.getElementById('search-results').style.display = 'none';
 recalc();
+_addFormReady();
 }
 
 function fillFoodWithUnit(f) {
@@ -1950,6 +1951,7 @@ if (isDrinkCat) {
   }
 }
 recalc();
+_addFormReady();
 }
 
 function unitLabelFull(unit) {
@@ -2990,6 +2992,71 @@ function onWalkDistInput(val) {
   document.getElementById('calc-sub').textContent = `${spd} km/h · ${calcWalkKcalH(spd)} kcal/h (${getCurrentWeight()}kg)`;
 }
 
+// ── Écran quantité de modal-add (lot A3, audit ajout d'aliment du 07/12/2026) ──
+// Aliments seulement (Boissons et Sport gardent leur formulaire : hors périmètre de l'audit).
+// .add-food : stepper −/+ autour de la qté, totaux P/G/L en direct, Kcal/100 et macros/100
+// repliés dans « Détails ». .add-picking : rien de choisi -> seuls recherche + fréquents sont
+// visibles (le formulaire à 0 kcal et le bouton Ajouter n'avaient pas de sens avant un choix).
+function _isAddFood() { return currentCat !== 'Sport' && currentCat !== 'Boissons'; }
+function _setAddLayout(picking) {
+  const sheet = document.querySelector('#modal-add .modal-sheet');
+  const food = _isAddFood();
+  sheet.classList.toggle('add-food', food);
+  sheet.classList.toggle('add-picking', food && picking);
+  // Kcal/100 dans « Détails » pour un aliment ; à côté de la qté sinon (Kcal/heure, vitesse du vélo…).
+  const kcalBox = document.getElementById('in-kcal-box');
+  const target = document.getElementById(food ? 'add-details-body' : 'qty-grid');
+  if (kcalBox.parentElement !== target) target.appendChild(kcalBox);
+  // En modification (« Plus de champs »), on vient justement corriger ces valeurs : déplié.
+  document.getElementById('add-details').open = food && !picking;
+}
+// Appelée par fillFood()/fillFoodWithUnit() : un aliment vient d'être choisi -> formulaire + focus qté.
+function _addFormReady() {
+  const sheet = document.querySelector('#modal-add .modal-sheet');
+  if (!sheet.classList.contains('add-food') || !document.getElementById('modal-add').classList.contains('open')) return;
+  sheet.classList.remove('add-picking');
+  if (editingId) return;
+  setTimeout(() => { const qi = document.getElementById('in-qty'); if (qi && qi.offsetParent) { qi.focus(); qi.select(); } }, 300);
+}
+// Recherche vidée -> retour à la liste (sans garder les kcal de l'aliment précédent).
+function _addBackToPicking() {
+  if (editingId || !_isAddFood()) return;
+  const sheet = document.querySelector('#modal-add .modal-sheet');
+  if (sheet.classList.contains('add-picking')) return;
+  sheet.classList.add('add-picking');
+  document.getElementById('in-kcal').value = '';
+  ['in-p', 'in-g', 'in-l'].forEach(id => { document.getElementById(id).value = '0'; });
+  _currentFoodUnit = null;
+  document.getElementById('label-qty').textContent = 'Quantité (g)';
+  document.getElementById('in-qty').value = '100';
+  document.getElementById('add-details').open = false;
+  recalc();
+}
+// Aliment absent des bases : saisie libre du nom, des kcal et macros pour 100 g.
+function _addManual() {
+  document.querySelector('#modal-add .modal-sheet').classList.remove('add-picking');
+  document.getElementById('add-details').open = true;
+  document.getElementById('search-results').style.display = 'none';
+  const d = document.getElementById('in-desc');
+  (d.value.trim() ? document.getElementById('in-kcal') : d).focus();
+}
+function _addStep(sign) {
+  const inp = document.getElementById('in-qty');
+  const step = _currentFoodUnit ? 1 : 10; // 10 g, ou 1 portion / cuillère
+  const q = parseFloat((inp.value || '').replace(',', '.')) || 0;
+  inp.value = Math.max(0, Math.round((q + sign * step) * 10) / 10);
+  haptic(6);
+  recalc();
+}
+// Totaux P/G/L de la qté saisie (mêmes arrondis que submitEntry) + rappel des kcal/100 dans « Détails ».
+function _addRecalcTotals(effectiveG) {
+  const el = document.getElementById('add-totals'); if (!el) return;
+  const f = effectiveG / 100;
+  const t = id => String(round1((parseFloat(document.getElementById(id).value) || 0) * f)).replace('.', ',');
+  el.innerHTML = `<span class="prot">Prot. ${t('in-p')} g</span><span class="gluc">Gluc. ${t('in-g')} g</span><span class="lip">Lip. ${t('in-l')} g</span>`;
+  const raw = document.getElementById('in-kcal').value.trim();
+  document.getElementById('add-details-sum').textContent = raw === '' ? 'Détails (kcal et macros pour 100 g)' : `Détails · ${String(raw).replace('.', ',')} kcal / 100 g`;
+}
 function recalc() {
 const q = parseFloat(document.getElementById('in-qty').value) || 0;
 const raw = parseFloat(document.getElementById('in-kcal').value) || 0;
@@ -3008,6 +3075,7 @@ const effectiveMl = (isDrink && _currentDrinkUnit === 'cl') ? q * 10 : effective
 const isBikeMachine = isSport && desc === 'vélo' && currentBikeMode === 'machine';
 const total = isBikeMachine ? getBikeMachineAdjustedKcal() : (isSport ? Math.round(k * (q / 60)) : Math.round(k * (effectiveMl / 100)));
 document.getElementById('calc-res').textContent = total + ' kcal';
+if (!isSport && !isDrink) _addRecalcTotals(effectiveG);
 if (isSport && desc === 'marche' && currentWalkMode === 'simple') {
 const spd = parseFloat(document.getElementById('in-speed').value) || WALK_DEFAULT_SPEED, dist = round1(spd * (q / 60));
 document.getElementById('in-distance').value = dist + ' km';
@@ -3054,6 +3122,7 @@ if (!entry) return;
 resetModalForm();
 editingId = entry.id;
 currentCat = entry.category;
+_setAddLayout(false);
 const isSport = entry.type === 'burn', isDrink = entry.category === 'Boissons';
 // La note d'ingrédients IA ("nom (qté)||ingr → kcal | … | TOTAL") est mise de côté puis
 // réattachée par submitEntry() (mise à l'échelle si qté/kcal changent) : avant, l'enregistrement
@@ -3176,7 +3245,6 @@ document.getElementById('submit-btn').textContent = 'Enregistrer';
 const _dateIn = document.getElementById('in-entry-date');
 _dateIn.value = entry.date || journalDateStr();
 _dateIn.style.color = 'var(--text)';
-document.getElementById('close-add-btn').style.display = 'none';
 document.querySelector('#modal-add .modal-sheet').classList.add('edit-fit');
 document.getElementById('search-results').style.display = 'none';
 recalc();
@@ -3246,6 +3314,7 @@ if (q <= 0 && !isBikeMachine) { showToast('Indique une quantité ou une durée.'
 // (audit ajout 07/12/2026). « 0 » saisi explicitement (eau, café…) reste accepté.
 if (!isSport && !editingId && document.getElementById('in-kcal').value.trim() === '') {
   showToast('Choisis un aliment dans la liste, ou indique ses kcal / 100.', 'error');
+  document.getElementById('add-details').open = true;
   document.getElementById('in-kcal').focus();
   return;
 }
@@ -3389,7 +3458,7 @@ if (_stayForNext) showAddedUndoToast(descName, insertedEntryId);
 else showToast(_wasEditing ? 'Modification enregistrée.' : 'Ajouté au journal.', 'success');
 } finally {
 _isSubmitting = false;
-if (_submitBtn) { _submitBtn.disabled = false; _submitBtn.textContent = _submitBtnLabel || 'Valider'; }
+if (_submitBtn) { _submitBtn.disabled = false; _submitBtn.textContent = _submitBtnLabel || 'Ajouter'; }
 }
 }
 function getMealEntries(cat) { return currentEntries.filter(e => e.type === 'food' && e.category === cat); }

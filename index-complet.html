@@ -2361,6 +2361,38 @@ margin-left: 4px;
 .freq-info .result-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .freq-add { flex-shrink: 0; width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--accent-border-soft); background: var(--accent-bg-soft); color: var(--accent); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
 .freq-add:disabled { opacity: 0.5; }
+
+/* Écran quantité de modal-add (lot A3, audit ajout d'aliment du 07/12/2026) — aliments seulement :
+   .add-food posée par _setAddLayout() (Boissons et Sport gardent l'ancien formulaire). Stepper −/+
+   autour de la qté, totaux P/G/L en direct, Kcal/100 + macros/100 repliés dans « Détails ».
+   .add-picking : rien de choisi -> seuls recherche + fréquents + raccourcis sont visibles. */
+.add-qty-btn, .add-totals, .add-details, .add-manual-btn { display: none; }
+.modal-sheet.add-food #qty-grid {
+  grid-template-columns: 52px 1fr 52px; align-items: center; gap: 8px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 8px;
+}
+.modal-sheet.add-food #qty-grid .input-box { background: none; border: none; box-shadow: none; padding: 4px 6px; text-align: center; }
+.modal-sheet.add-food #qty-grid .input-box input { text-align: center; font-size: 24px; font-weight: 800; }
+.modal-sheet.add-food .add-qty-btn {
+  display: block; height: 48px; border-radius: 12px; border: none; cursor: pointer;
+  background: var(--surface2); color: var(--text); font-size: 22px; font-weight: 700; touch-action: manipulation;
+}
+.modal-sheet.add-food .add-totals { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; font-weight: 700; margin: 0 0 10px; }
+.add-totals .prot { color: var(--accent); }
+.add-totals .gluc { color: var(--orange); }
+.add-totals .lip { color: var(--pink); }
+.modal-sheet.add-food .add-details { display: block; margin-bottom: 10px; }
+.add-details summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted); padding: 6px 2px; touch-action: manipulation; }
+.add-details[open] summary { margin-bottom: 8px; }
+.add-details #add-details-body .input-box { margin-bottom: 9px; }
+.modal-sheet.add-food.add-picking #qty-grid,
+.modal-sheet.add-food.add-picking .add-totals,
+.modal-sheet.add-food.add-picking .add-details,
+.modal-sheet.add-food.add-picking .modal-sticky-footer { display: none; }
+.modal-sheet.add-food.add-picking .add-manual-btn {
+  display: inline-flex; background: none; border: none; color: var(--muted); font-size: 12px; font-weight: 600;
+  padding: 4px 2px 8px; cursor: pointer; touch-action: manipulation;
+}
 </style>
 <script>
 if ('serviceWorker' in navigator) {
@@ -2562,6 +2594,7 @@ onkeydown="if(event.key==='Enter'){event.preventDefault();startSearch();this.blu
 <button id="scanner-btn" class="fav-link-btn" onclick="openBarcodeScanner('main')" style="background:rgba(52,211,153,0.1);color:#34d399;display:inline-flex;align-items:center;gap:6px;"><i data-lucide="camera" class="lc-icon-sm"></i> Scanner</button>
 <button id="ai-btn" class="fav-link-btn tap-target" onclick="openAIModal()" style="background:rgba(124,92,250,0.12);color:#a78bfa;border:1px solid rgba(124,92,250,0.3);border-radius:10px;padding:8px 16px;font-size:13px;font-weight:700;touch-action:manipulation;gap:6px;"><i data-lucide="bot" class="lc-icon-sm"></i> IA</button>
 </div>
+<button type="button" id="add-manual-btn" class="add-manual-btn" onclick="_addManual()">✎ Saisie manuelle</button>
 <!-- SPORT FAVS (marche + vélo) -->
 <div id="sport-favs-section" style="display:none;">
 <button id="sport-favs-toggle" type="button" onclick="toggleSportFavs()" style="display:none;width:100%;background:none;border:none;color:var(--muted);font-size:12px;font-weight:600;padding:6px 0;cursor:pointer;text-align:left;"></button>
@@ -2664,10 +2697,13 @@ onkeydown="if(event.key==='Enter'){event.preventDefault();startSearch();this.blu
 </div>
 </div>
 <div id="bike-machine-note" style="display:none;font-size:11px;color:var(--muted);margin:-4px 0 12px;line-height:1.4;"></div>
-<div class="inputs-grid">
+<div class="inputs-grid" id="qty-grid">
+<button type="button" class="add-qty-btn" onclick="_addStep(-1)" aria-label="Moins">−</button>
 <div class="input-box"><label id="label-qty">Quantité (g)</label><input id="in-qty" type="number" inputmode="decimal" value="100" oninput="recalc()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitEntry();}"></div>
+<button type="button" class="add-qty-btn" onclick="_addStep(1)" aria-label="Plus">+</button>
 <div class="input-box" id="in-kcal-box"><label id="label-kcal">Kcal / 100</label><input id="in-kcal" type="number" inputmode="decimal" placeholder="0" oninput="recalc()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitEntry();}"></div>
 </div>
+<div id="add-totals" class="add-totals"></div>
 <div class="inputs-grid" id="speed-row" style="display:none;">
 <div class="input-box"><label>Vitesse (km/h)</label><input id="in-speed" type="number" inputmode="decimal" value="5" step="0.1" oninput="onWalkSpeedInput()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitEntry();}"></div>
 <div class="input-box"><label>Distance estimée</label><input id="in-distance" type="text" value="—" placeholder="ex: 3.5 km" oninput="onWalkDistInput(this.value)" style="opacity:1;"></div>
@@ -2676,15 +2712,17 @@ onkeydown="if(event.key==='Enter'){event.preventDefault();startSearch();this.blu
 <div class="input-box"><label>Nb de verres/portions</label><input id="in-portions" type="number" inputmode="decimal" value="1" min="0.5" step="0.5" oninput="onPortionsChange()"></div>
 <div class="input-box"><label id="label-portion-unit">Dose (cl)</label><input id="in-portion-unit" type="number" inputmode="decimal" value="50" min="1" step="1" oninput="onPortionUnitChange()"></div>
 </div>
+<details id="add-details" class="add-details"><summary id="add-details-sum">Détails (pour 100 g)</summary>
+<div id="add-details-body"></div>
 <div class="macros-row" id="macro-fields">
 <div class="macro-input prot"><label>Prot.</label><input id="in-p" type="number" inputmode="decimal" value="0" placeholder="0" oninput="recalc()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitEntry();}"></div>
 <div class="macro-input gluc"><label>Gluc.</label><input id="in-g" type="number" inputmode="decimal" value="0" placeholder="0" oninput="recalc()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitEntry();}"></div>
 <div class="macro-input lip"><label>Lip.</label><input id="in-l" type="number" inputmode="decimal" value="0" placeholder="0" oninput="recalc()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitEntry();}"></div>
 </div>
+</details>
 <div class="modal-sticky-footer">
 <div class="calc-result"><div class="big" id="calc-res">0 kcal</div><div class="sub" id="calc-sub">pour 100g</div></div>
-<button class="btn-primary" id="submit-btn" onclick="submitEntry()">Valider</button>
-<button class="btn-cancel" id="close-add-btn" onclick="closeModal()">Fermer</button>
+<button class="btn-primary" id="submit-btn" onclick="submitEntry()">Ajouter</button>
 </div>
 </div>
 </div>
@@ -4767,7 +4805,7 @@ function closeRecipesModal() {
 }
 function resetModalForm() {
 editingId = null; _editingNote = null;
-document.getElementById('submit-btn').textContent = 'Valider';
+document.getElementById('submit-btn').textContent = 'Ajouter';
 document.getElementById('in-desc').value = '';
 document.getElementById('in-kcal').value = '';
 document.getElementById('in-p').value = '0';
@@ -4810,6 +4848,7 @@ document.getElementById('macro-fields').style.display = (isSport || isDrink) ? '
 // champs pas encore scrollés. Voir commentaire CSS de .static-footer.
 document.querySelector('#modal-add .modal-sheet').classList.toggle('static-footer', isSport);
 resetModalForm();
+_setAddLayout(true);
 const _modalTitleEl = document.getElementById('modal-title');
 if (isSport) _modalTitleEl.innerHTML = '<i data-lucide="activity" class="lc-icon-sm"></i> Activité physique';
 else _modalTitleEl.textContent = '+ ' + cat;
@@ -4843,12 +4882,11 @@ function closeModal() {
   document.body.classList.remove('modal-open');
   const _fab = document.getElementById('fab-btn'); if (_fab) _fab.style.display = '';
   document.querySelector('#modal-add .modal-sheet')?.classList.remove('edit-fit');
-  const _closeBtn = document.getElementById('close-add-btn'); if (_closeBtn) _closeBtn.style.display = '';
   editingId = null; _currentFoodUnit = null; _currentDrinkUnit = 'ml'; _drinkPortionQty = null; const pr = document.getElementById('drink-portions-row'); if (pr) pr.style.display = 'none'; }
 function onSearchInput() {
 clearTimeout(searchDebounceTimer);
 const v = document.getElementById('in-desc').value.trim();
-if (!v) { if (currentCat === 'Sport') showAllSports(); else if (currentCat === 'Boissons') showDrinkSuggestions(); else showCustomFoodsSuggestions(); return; }
+if (!v) { _addBackToPicking(); if (currentCat === 'Sport') showAllSports(); else if (currentCat === 'Boissons') showDrinkSuggestions(); else showCustomFoodsSuggestions(); return; }
 searchDebounceTimer = setTimeout(() => { startSearch(); }, 600);
 }
 function showCustomFoodsSuggestions() {
@@ -5314,6 +5352,7 @@ document.getElementById('in-g').value = gl;
 document.getElementById('in-l').value = lp;
 document.getElementById('search-results').style.display = 'none';
 recalc();
+_addFormReady();
 }
 
 function fillFoodWithUnit(f) {
@@ -5358,6 +5397,7 @@ if (isDrinkCat) {
   }
 }
 recalc();
+_addFormReady();
 }
 
 function unitLabelFull(unit) {
@@ -6398,6 +6438,71 @@ function onWalkDistInput(val) {
   document.getElementById('calc-sub').textContent = `${spd} km/h · ${calcWalkKcalH(spd)} kcal/h (${getCurrentWeight()}kg)`;
 }
 
+// ── Écran quantité de modal-add (lot A3, audit ajout d'aliment du 07/12/2026) ──
+// Aliments seulement (Boissons et Sport gardent leur formulaire : hors périmètre de l'audit).
+// .add-food : stepper −/+ autour de la qté, totaux P/G/L en direct, Kcal/100 et macros/100
+// repliés dans « Détails ». .add-picking : rien de choisi -> seuls recherche + fréquents sont
+// visibles (le formulaire à 0 kcal et le bouton Ajouter n'avaient pas de sens avant un choix).
+function _isAddFood() { return currentCat !== 'Sport' && currentCat !== 'Boissons'; }
+function _setAddLayout(picking) {
+  const sheet = document.querySelector('#modal-add .modal-sheet');
+  const food = _isAddFood();
+  sheet.classList.toggle('add-food', food);
+  sheet.classList.toggle('add-picking', food && picking);
+  // Kcal/100 dans « Détails » pour un aliment ; à côté de la qté sinon (Kcal/heure, vitesse du vélo…).
+  const kcalBox = document.getElementById('in-kcal-box');
+  const target = document.getElementById(food ? 'add-details-body' : 'qty-grid');
+  if (kcalBox.parentElement !== target) target.appendChild(kcalBox);
+  // En modification (« Plus de champs »), on vient justement corriger ces valeurs : déplié.
+  document.getElementById('add-details').open = food && !picking;
+}
+// Appelée par fillFood()/fillFoodWithUnit() : un aliment vient d'être choisi -> formulaire + focus qté.
+function _addFormReady() {
+  const sheet = document.querySelector('#modal-add .modal-sheet');
+  if (!sheet.classList.contains('add-food') || !document.getElementById('modal-add').classList.contains('open')) return;
+  sheet.classList.remove('add-picking');
+  if (editingId) return;
+  setTimeout(() => { const qi = document.getElementById('in-qty'); if (qi && qi.offsetParent) { qi.focus(); qi.select(); } }, 300);
+}
+// Recherche vidée -> retour à la liste (sans garder les kcal de l'aliment précédent).
+function _addBackToPicking() {
+  if (editingId || !_isAddFood()) return;
+  const sheet = document.querySelector('#modal-add .modal-sheet');
+  if (sheet.classList.contains('add-picking')) return;
+  sheet.classList.add('add-picking');
+  document.getElementById('in-kcal').value = '';
+  ['in-p', 'in-g', 'in-l'].forEach(id => { document.getElementById(id).value = '0'; });
+  _currentFoodUnit = null;
+  document.getElementById('label-qty').textContent = 'Quantité (g)';
+  document.getElementById('in-qty').value = '100';
+  document.getElementById('add-details').open = false;
+  recalc();
+}
+// Aliment absent des bases : saisie libre du nom, des kcal et macros pour 100 g.
+function _addManual() {
+  document.querySelector('#modal-add .modal-sheet').classList.remove('add-picking');
+  document.getElementById('add-details').open = true;
+  document.getElementById('search-results').style.display = 'none';
+  const d = document.getElementById('in-desc');
+  (d.value.trim() ? document.getElementById('in-kcal') : d).focus();
+}
+function _addStep(sign) {
+  const inp = document.getElementById('in-qty');
+  const step = _currentFoodUnit ? 1 : 10; // 10 g, ou 1 portion / cuillère
+  const q = parseFloat((inp.value || '').replace(',', '.')) || 0;
+  inp.value = Math.max(0, Math.round((q + sign * step) * 10) / 10);
+  haptic(6);
+  recalc();
+}
+// Totaux P/G/L de la qté saisie (mêmes arrondis que submitEntry) + rappel des kcal/100 dans « Détails ».
+function _addRecalcTotals(effectiveG) {
+  const el = document.getElementById('add-totals'); if (!el) return;
+  const f = effectiveG / 100;
+  const t = id => String(round1((parseFloat(document.getElementById(id).value) || 0) * f)).replace('.', ',');
+  el.innerHTML = `<span class="prot">Prot. ${t('in-p')} g</span><span class="gluc">Gluc. ${t('in-g')} g</span><span class="lip">Lip. ${t('in-l')} g</span>`;
+  const raw = document.getElementById('in-kcal').value.trim();
+  document.getElementById('add-details-sum').textContent = raw === '' ? 'Détails (kcal et macros pour 100 g)' : `Détails · ${String(raw).replace('.', ',')} kcal / 100 g`;
+}
 function recalc() {
 const q = parseFloat(document.getElementById('in-qty').value) || 0;
 const raw = parseFloat(document.getElementById('in-kcal').value) || 0;
@@ -6416,6 +6521,7 @@ const effectiveMl = (isDrink && _currentDrinkUnit === 'cl') ? q * 10 : effective
 const isBikeMachine = isSport && desc === 'vélo' && currentBikeMode === 'machine';
 const total = isBikeMachine ? getBikeMachineAdjustedKcal() : (isSport ? Math.round(k * (q / 60)) : Math.round(k * (effectiveMl / 100)));
 document.getElementById('calc-res').textContent = total + ' kcal';
+if (!isSport && !isDrink) _addRecalcTotals(effectiveG);
 if (isSport && desc === 'marche' && currentWalkMode === 'simple') {
 const spd = parseFloat(document.getElementById('in-speed').value) || WALK_DEFAULT_SPEED, dist = round1(spd * (q / 60));
 document.getElementById('in-distance').value = dist + ' km';
@@ -6462,6 +6568,7 @@ if (!entry) return;
 resetModalForm();
 editingId = entry.id;
 currentCat = entry.category;
+_setAddLayout(false);
 const isSport = entry.type === 'burn', isDrink = entry.category === 'Boissons';
 // La note d'ingrédients IA ("nom (qté)||ingr → kcal | … | TOTAL") est mise de côté puis
 // réattachée par submitEntry() (mise à l'échelle si qté/kcal changent) : avant, l'enregistrement
@@ -6584,7 +6691,6 @@ document.getElementById('submit-btn').textContent = 'Enregistrer';
 const _dateIn = document.getElementById('in-entry-date');
 _dateIn.value = entry.date || journalDateStr();
 _dateIn.style.color = 'var(--text)';
-document.getElementById('close-add-btn').style.display = 'none';
 document.querySelector('#modal-add .modal-sheet').classList.add('edit-fit');
 document.getElementById('search-results').style.display = 'none';
 recalc();
@@ -6654,6 +6760,7 @@ if (q <= 0 && !isBikeMachine) { showToast('Indique une quantité ou une durée.'
 // (audit ajout 07/12/2026). « 0 » saisi explicitement (eau, café…) reste accepté.
 if (!isSport && !editingId && document.getElementById('in-kcal').value.trim() === '') {
   showToast('Choisis un aliment dans la liste, ou indique ses kcal / 100.', 'error');
+  document.getElementById('add-details').open = true;
   document.getElementById('in-kcal').focus();
   return;
 }
@@ -6797,7 +6904,7 @@ if (_stayForNext) showAddedUndoToast(descName, insertedEntryId);
 else showToast(_wasEditing ? 'Modification enregistrée.' : 'Ajouté au journal.', 'success');
 } finally {
 _isSubmitting = false;
-if (_submitBtn) { _submitBtn.disabled = false; _submitBtn.textContent = _submitBtnLabel || 'Valider'; }
+if (_submitBtn) { _submitBtn.disabled = false; _submitBtn.textContent = _submitBtnLabel || 'Ajouter'; }
 }
 }
 function getMealEntries(cat) { return currentEntries.filter(e => e.type === 'food' && e.category === cat); }

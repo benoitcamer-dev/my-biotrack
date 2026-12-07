@@ -220,6 +220,7 @@ onkeydown="if(event.key==='Enter'){event.preventDefault();startSearch();this.blu
 <button id="scanner-btn" class="fav-link-btn" onclick="openBarcodeScanner('main')" style="background:rgba(52,211,153,0.1);color:#34d399;display:inline-flex;align-items:center;gap:6px;"><i data-lucide="camera" class="lc-icon-sm"></i> Scanner</button>
 <button id="ai-btn" class="fav-link-btn tap-target" onclick="openAIModal()" style="background:rgba(124,92,250,0.12);color:#a78bfa;border:1px solid rgba(124,92,250,0.3);border-radius:10px;padding:8px 16px;font-size:13px;font-weight:700;touch-action:manipulation;gap:6px;"><i data-lucide="bot" class="lc-icon-sm"></i> IA</button>
 </div>
+<button type="button" id="add-manual-btn" class="add-manual-btn" onclick="_addManual()">✎ Saisie manuelle</button>
 <!-- SPORT FAVS (marche + vélo) -->
 <div id="sport-favs-section" style="display:none;">
 <button id="sport-favs-toggle" type="button" onclick="toggleSportFavs()" style="display:none;width:100%;background:none;border:none;color:var(--muted);font-size:12px;font-weight:600;padding:6px 0;cursor:pointer;text-align:left;"></button>
@@ -322,10 +323,13 @@ onkeydown="if(event.key==='Enter'){event.preventDefault();startSearch();this.blu
 </div>
 </div>
 <div id="bike-machine-note" style="display:none;font-size:11px;color:var(--muted);margin:-4px 0 12px;line-height:1.4;"></div>
-<div class="inputs-grid">
+<div class="inputs-grid" id="qty-grid">
+<button type="button" class="add-qty-btn" onclick="_addStep(-1)" aria-label="Moins">−</button>
 <div class="input-box"><label id="label-qty">Quantité (g)</label><input id="in-qty" type="number" inputmode="decimal" value="100" oninput="recalc()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitEntry();}"></div>
+<button type="button" class="add-qty-btn" onclick="_addStep(1)" aria-label="Plus">+</button>
 <div class="input-box" id="in-kcal-box"><label id="label-kcal">Kcal / 100</label><input id="in-kcal" type="number" inputmode="decimal" placeholder="0" oninput="recalc()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitEntry();}"></div>
 </div>
+<div id="add-totals" class="add-totals"></div>
 <div class="inputs-grid" id="speed-row" style="display:none;">
 <div class="input-box"><label>Vitesse (km/h)</label><input id="in-speed" type="number" inputmode="decimal" value="5" step="0.1" oninput="onWalkSpeedInput()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitEntry();}"></div>
 <div class="input-box"><label>Distance estimée</label><input id="in-distance" type="text" value="—" placeholder="ex: 3.5 km" oninput="onWalkDistInput(this.value)" style="opacity:1;"></div>
@@ -334,15 +338,17 @@ onkeydown="if(event.key==='Enter'){event.preventDefault();startSearch();this.blu
 <div class="input-box"><label>Nb de verres/portions</label><input id="in-portions" type="number" inputmode="decimal" value="1" min="0.5" step="0.5" oninput="onPortionsChange()"></div>
 <div class="input-box"><label id="label-portion-unit">Dose (cl)</label><input id="in-portion-unit" type="number" inputmode="decimal" value="50" min="1" step="1" oninput="onPortionUnitChange()"></div>
 </div>
+<details id="add-details" class="add-details"><summary id="add-details-sum">Détails (pour 100 g)</summary>
+<div id="add-details-body"></div>
 <div class="macros-row" id="macro-fields">
 <div class="macro-input prot"><label>Prot.</label><input id="in-p" type="number" inputmode="decimal" value="0" placeholder="0" oninput="recalc()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitEntry();}"></div>
 <div class="macro-input gluc"><label>Gluc.</label><input id="in-g" type="number" inputmode="decimal" value="0" placeholder="0" oninput="recalc()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitEntry();}"></div>
 <div class="macro-input lip"><label>Lip.</label><input id="in-l" type="number" inputmode="decimal" value="0" placeholder="0" oninput="recalc()" onkeydown="if(event.key==='Enter'){event.preventDefault();submitEntry();}"></div>
 </div>
+</details>
 <div class="modal-sticky-footer">
 <div class="calc-result"><div class="big" id="calc-res">0 kcal</div><div class="sub" id="calc-sub">pour 100g</div></div>
-<button class="btn-primary" id="submit-btn" onclick="submitEntry()">Valider</button>
-<button class="btn-cancel" id="close-add-btn" onclick="closeModal()">Fermer</button>
+<button class="btn-primary" id="submit-btn" onclick="submitEntry()">Ajouter</button>
 </div>
 </div>
 </div>
