@@ -5034,8 +5034,7 @@ function _detailMenu(ev) {
   if (d.type !== 'burn' || d.simple || d.multi) actions.push({ icon: 'sliders-horizontal', label: 'Plus de champs…', fn: `_closeDetailPopup();editEntry(${d.id})` });
   if (d.type !== 'burn') actions.push({ icon: 'sparkles', label: 'Corriger via IA', fn: '_detailEditViaAI()' });
   else actions.push({ icon: 'pencil', label: 'Modifier', fn: `_closeDetailPopup();editEntry(${d.id})` });
-  actions.push({ icon: 'move', label: 'Déplacer', fn: `_moveEntry(${d.id})` });
-  actions.push({ icon: 'copy', label: 'Copier vers un autre jour', fn: `_copyEntry(${d.id})` });
+  actions.push({ icon: 'move', label: 'Déplacer ou copier', fn: `_moveCopyEntry(${d.id})` });
   if (d.type === 'food' && !d.matchedFood) actions.push({ icon: 'package-plus', label: 'Ajouter à ma base', fn: '_detailSaveToBase()' });
   actions.push({ icon: 'trash-2', label: 'Supprimer', fn: `_closeDetailPopup();del(${d.id})`, danger: true });
   showCtxPopup(ev, actions);
@@ -5155,30 +5154,32 @@ function _closeDetailPopup() {
   document.body.classList.remove('modal-open');
 }
 
-// ── Déplacer une entrée ───────────────────────────────────────────────────────
-let _moveEntryId = null;
-function _moveEntry(id) {
+// ── Déplacer ou copier une entrée (popups fusionnés le 07/12/2026, audit L4) ─────
+// Un seul popup catégorie + date, deux boutons [Déplacer] [Copier]. Ouvert depuis le menu ⋯
+// du popup de détail, ou par le balayage « Copier » d'une entrée (_swipeCopy).
+let _mcEntryId = null;
+function _moveCopyEntry(id) {
   _closeDetailPopup();
-  _moveEntryId = id;
-  const entry = currentEntries.find(e => e.id === id);
+  _mcEntryId = id;
+  const entry = currentEntries.find(e => String(e.id) === String(id));
   if (!entry) return;
   // Un exercice reste en Sport : on ne propose que le jour (Sport n'est pas un choix de repas).
   const isSport = entry.category === 'Sport';
 
-  // Créer un mini popup de déplacement
   const overlay = document.createElement('div');
   overlay.className = 'entry-detail-overlay';
-  overlay.onclick = () => { overlay.remove(); popup.remove(); document.body.classList.remove('modal-open'); };
+  overlay.onclick = () => _closeDetailPopup();
 
   const popup = document.createElement('div');
   popup.className = 'entry-detail-popup';
   popup.innerHTML = `
     <div class="detail-handle"></div>
-    <div class="entry-detail-title" style="margin-bottom:16px;display:flex;align-items:center;gap:8px;"><i data-lucide="move" class="lc-icon-lg"></i> Déplacer l'entrée</div>
+    <div class="entry-detail-title" style="margin-bottom:4px;">Déplacer ou copier</div>
+    <div style="font-size:13px;color:var(--muted);margin-bottom:16px;overflow-wrap:anywhere;">${escHtml((entry.desc || '').split('||')[0])}</div>
     ${isSport ? '' : `
     <div style="margin-bottom:12px;">
-      <label class="eyebrow-label-block">Catégorie</label>
-      <select id="move-cat" style="width:100%;background:var(--surface2);border:1px solid var(--border2);border-radius:12px;padding:10px 14px;font-size:14px;color:var(--text);font-family:'Inter',sans-serif;outline:none;">
+      <label class="eyebrow-label-block" for="mc-cat">Catégorie</label>
+      <select id="mc-cat" style="width:100%;background:var(--surface2);border:1px solid var(--border2);border-radius:12px;padding:10px 14px;font-size:14px;color:var(--text);font-family:'Inter',sans-serif;outline:none;">
         <option value="Petit-déjeuner">Petit-déjeuner</option>
         <option value="Déjeuner">Déjeuner</option>
         <option value="Dîner">Dîner</option>
@@ -5188,28 +5189,31 @@ function _moveEntry(id) {
     </div>
     `}
     <div style="margin-bottom:16px;">
-      <label class="eyebrow-label-block" style="display:flex;align-items:center;gap:6px;">Date <span id="move-date-badge" style="display:none;font-size:10px;font-weight:700;color:var(--accent);background:rgba(124,111,255,0.12);border-radius:999px;padding:2px 8px;">Aujourd'hui</span></label>
-      <input type="date" id="move-date" oninput="_updateTodayBadge('move-date','move-date-badge')" style="width:100%;background:var(--surface2);border:1px solid var(--border2);border-radius:12px;padding:10px 14px;font-size:14px;color:var(--text);font-family:'Inter',sans-serif;outline:none;box-sizing:border-box;">
+      <label class="eyebrow-label-block" for="mc-date" style="display:flex;align-items:center;gap:6px;">Date <span id="mc-date-badge" style="display:none;font-size:10px;font-weight:700;color:var(--accent);background:rgba(124,111,255,0.12);border-radius:999px;padding:2px 8px;">Aujourd'hui</span></label>
+      <input type="date" id="mc-date" oninput="_updateTodayBadge('mc-date','mc-date-badge')" style="width:100%;background:var(--surface2);border:1px solid var(--border2);border-radius:12px;padding:10px 14px;font-size:14px;color:var(--text);font-family:'Inter',sans-serif;outline:none;box-sizing:border-box;">
     </div>
-    <button class="action-btn action-cyan" onclick="_confirmMoveEntry()"><i data-lucide="check" class="lc-icon"></i> Confirmer le déplacement</button>
-    <button class="btn-cancel" onclick="this.closest('.entry-detail-popup').remove();document.querySelector('.entry-detail-overlay')?.remove();document.body.classList.remove('modal-open')">Annuler</button>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+      <button type="button" class="action-btn action-cyan" style="margin-bottom:0;" onclick="_confirmMoveCopy('move')"><i data-lucide="move" class="lc-icon"></i> Déplacer</button>
+      <button type="button" class="action-btn action-purple" style="margin-bottom:0;" onclick="_confirmMoveCopy('copy')"><i data-lucide="copy" class="lc-icon"></i> Copier</button>
+    </div>
   `;
 
   document.body.appendChild(overlay);
   document.body.appendChild(popup);
   document.body.classList.add('modal-open');
 
-  // Pré-remplir avec la catégorie actuelle, mais la date du jour (pas celle de
-  // l'entrée d'origine) — c'est le cas d'usage le plus fréquent : reporter un
-  // repas déjà saisi vers aujourd'hui.
-  if (!isSport) document.getElementById('move-cat').value = entry.category;
-  document.getElementById('move-date').value = todayStr();
-  _updateTodayBadge('move-date', 'move-date-badge');
+  // Pré-rempli avec la catégorie actuelle, mais la date du jour (pas celle de l'entrée
+  // d'origine) — cas d'usage le plus fréquent : reporter un repas déjà saisi vers aujourd'hui.
+  if (!isSport) document.getElementById('mc-cat').value = entry.category;
+  document.getElementById('mc-date').value = todayStr();
+  _updateTodayBadge('mc-date', 'mc-date-badge');
 }
+// Anciens points d'entrée (menu, balayage) : même popup.
+function _moveEntry(id) { _moveCopyEntry(id); }
+function _copyEntry(id) { _moveCopyEntry(id); }
 
-// Signale visuellement (badge + bordure accentuée) quand un champ date de
-// popup Déplacer/Copier est réglé sur aujourd'hui — utilisé aussi bien à
-// l'ouverture (valeur pré-remplie) qu'après une modification manuelle.
+// Signale visuellement (badge + bordure accentuée) quand le champ date du popup
+// Déplacer/Copier est réglé sur aujourd'hui — à l'ouverture et après modification.
 function _updateTodayBadge(inputId, badgeId) {
   const inp = document.getElementById(inputId);
   const badge = document.getElementById(badgeId);
@@ -5219,95 +5223,33 @@ function _updateTodayBadge(inputId, badgeId) {
   inp.style.borderColor = isToday ? 'var(--accent)' : 'var(--border2)';
 }
 
-async function _confirmMoveEntry() {
-  const cat = document.getElementById('move-cat')?.value || 'Sport';
-  const date = document.getElementById('move-date').value;
-  if (!_moveEntryId || !cat || !date) return;
-  const { data: { user } } = await sb.auth.getUser();
-  await sb.from('entries').update({ category: cat, date }).eq('id', _moveEntryId).eq('user_id', user.id);
-  _closeDetailPopup();
-  document.querySelectorAll('.entry-detail-popup,.entry-detail-overlay').forEach(e => e.remove());
-  document.body.classList.remove('modal-open');
-  haptic(10);
-  goToJournalDate(date); // affiche le jour de destination
-}
-
-// ── Copier une seule entrée vers un autre jour (sans toucher au reste du repas) ─
-let _copyEntryId = null;
-function _copyEntry(id) {
-  _closeDetailPopup();
-  _copyEntryId = id;
-  const entry = currentEntries.find(e => e.id === id);
-  if (!entry) return;
-  const isSport = entry.category === 'Sport'; // voir _moveEntry()
-
-  const overlay = document.createElement('div');
-  overlay.className = 'entry-detail-overlay';
-  overlay.onclick = () => { overlay.remove(); popup.remove(); document.body.classList.remove('modal-open'); };
-
-  const popup = document.createElement('div');
-  popup.className = 'entry-detail-popup';
-  popup.innerHTML = `
-    <div class="detail-handle"></div>
-    <div class="entry-detail-title" style="margin-bottom:16px;display:flex;align-items:center;gap:8px;"><i data-lucide="copy" class="lc-icon-lg"></i> Copier vers un autre jour</div>
-    ${isSport ? '' : `
-    <div style="margin-bottom:12px;">
-      <label class="eyebrow-label-block">Catégorie</label>
-      <select id="copy-entry-cat" style="width:100%;background:var(--surface2);border:1px solid var(--border2);border-radius:12px;padding:10px 14px;font-size:14px;color:var(--text);font-family:'Inter',sans-serif;outline:none;">
-        <option value="Petit-déjeuner">Petit-déjeuner</option>
-        <option value="Déjeuner">Déjeuner</option>
-        <option value="Dîner">Dîner</option>
-        <option value="Snack">Snack</option>
-        <option value="Boissons">Boissons</option>
-      </select>
-    </div>
-    `}
-    <div style="margin-bottom:16px;">
-      <label class="eyebrow-label-block" style="display:flex;align-items:center;gap:6px;">Date <span id="copy-entry-date-badge" style="display:none;font-size:10px;font-weight:700;color:var(--accent);background:rgba(124,111,255,0.12);border-radius:999px;padding:2px 8px;">Aujourd'hui</span></label>
-      <input type="date" id="copy-entry-date" oninput="_updateTodayBadge('copy-entry-date','copy-entry-date-badge')" style="width:100%;background:var(--surface2);border:1px solid var(--border2);border-radius:12px;padding:10px 14px;font-size:14px;color:var(--text);font-family:'Inter',sans-serif;outline:none;box-sizing:border-box;">
-    </div>
-    <button class="action-btn action-purple" onclick="_confirmCopyEntry()"><i data-lucide="copy" class="lc-icon"></i> Copier</button>
-    <button class="btn-cancel" onclick="this.closest('.entry-detail-popup').remove();document.querySelector('.entry-detail-overlay')?.remove();document.body.classList.remove('modal-open')">Annuler</button>
-  `;
-
-  document.body.appendChild(overlay);
-  document.body.appendChild(popup);
-  document.body.classList.add('modal-open');
-
-  // Pré-remplie avec la date du jour (pas celle de l'entrée d'origine) — voir
-  // même choix pour _moveEntry() ci-dessus.
-  if (!isSport) document.getElementById('copy-entry-cat').value = entry.category;
-  document.getElementById('copy-entry-date').value = todayStr();
-  _updateTodayBadge('copy-entry-date', 'copy-entry-date-badge');
-}
-
-async function _confirmCopyEntry() {
-  const cat = document.getElementById('copy-entry-cat')?.value || 'Sport';
-  const date = document.getElementById('copy-entry-date').value;
-  if (!_copyEntryId || !cat || !date) return;
-  const entry = currentEntries.find(e => e.id === _copyEntryId);
-  if (!entry) return;
-  const { data: { user } } = await sb.auth.getUser();
-  if (!user) return;
-  const { error } = await sb.from('entries').insert([{
-    user_id: user.id,
-    type: entry.type,
-    category: cat,
-    desc: entry.desc,
-    val: entry.val,
-    prot: entry.prot,
-    gluc: entry.gluc,
-    lip: entry.lip,
-    qty: entry.qty ?? null,
-    kcal_100: entry.kcal_100 ?? null,
-    date: date
-  }]);
-  document.querySelectorAll('.entry-detail-popup,.entry-detail-overlay').forEach(e => e.remove());
-  document.body.classList.remove('modal-open');
-  if (error) { console.error(error); showToast('Erreur : ' + error.message, 'error'); return; }
-  haptic(10);
-  showToast('Copié ✓', 'success');
-  goToJournalDate(date); // affiche le jour de destination
+let _mcBusy = false;
+async function _confirmMoveCopy(mode) {
+  if (_mcBusy) return;
+  const cat = document.getElementById('mc-cat')?.value || 'Sport';
+  const date = document.getElementById('mc-date')?.value;
+  const entry = currentEntries.find(e => String(e.id) === String(_mcEntryId));
+  if (!entry || !cat || !date) return;
+  _mcBusy = true;
+  try {
+    const { data: { user } } = await sb.auth.getUser();
+    if (!user) return;
+    let error;
+    if (mode === 'move') {
+      ({ error } = await sb.from('entries').update({ category: cat, date }).eq('id', entry.id).eq('user_id', user.id));
+    } else {
+      ({ error } = await sb.from('entries').insert([{
+        user_id: user.id, type: entry.type, category: cat, desc: entry.desc,
+        val: entry.val, prot: entry.prot, gluc: entry.gluc, lip: entry.lip,
+        qty: entry.qty ?? null, kcal_100: entry.kcal_100 ?? null, date
+      }]));
+    }
+    _closeDetailPopup();
+    if (error) { console.error(error); showToast('Erreur : ' + error.message, 'error'); return; }
+    haptic(10);
+    showToast(mode === 'move' ? 'Déplacé ✓' : 'Copié ✓', 'success');
+    goToJournalDate(date); // affiche le jour de destination
+  } finally { _mcBusy = false; }
 }
 
 // ── Modifier via IA ───────────────────────────────────────────────────────────
