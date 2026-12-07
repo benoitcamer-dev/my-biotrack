@@ -2329,3 +2329,7 @@ margin-left: 4px;
 .bike-live-msg { font-size: 11px; color: var(--muted); line-height: 1.4; min-height: 0; margin: 6px 0; }
 .bike-live-msg:empty { display: none; }
 .bike-live-btns { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+/* Ajout en série (audit ajout 07/12/2026) : toast en haut, au-dessus de la modale d'ajout restée ouverte */
+.added-toast { position: fixed; top: calc(12px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 600; display: flex; align-items: center; gap: 12px; max-width: 92vw; padding: 8px 8px 8px 16px; border-radius: 20px; background: var(--surface); border: 1px solid var(--green); color: var(--text); font-size: 13px; font-weight: 600; box-shadow: 0 4px 20px rgba(0,0,0,0.35); animation: fadeUp 0.2s ease; }
+.added-toast-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.added-toast-undo { flex-shrink: 0; min-height: 36px; padding: 6px 14px; border: none; border-radius: 14px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; cursor: pointer; touch-action: manipulation; }

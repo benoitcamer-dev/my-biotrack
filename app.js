@@ -3253,10 +3253,21 @@ if (_entryDate && _entryDate !== journalDateStr()) {
   localStorage.setItem('bt_journal_date', _entryDate);
   updateJournalDateUI();
 }
+// Ajout en série (audit ajout 07/12/2026) : un repas compte ~6 aliments — après un ajout
+// d'aliment/boisson, on repart sur un formulaire vierge du même repas au lieu de fermer.
+// Lu avant closeModal(), qui remet editingId à null (le toast disait toujours « Ajouté »).
+const _wasEditing = !!editingId;
+const _stayForNext = !_wasEditing && !isSport && insertedEntryId;
+const _cat = currentCat;
 closeModal();
+if (_stayForNext) {
+  openModal(_cat);
+  const _sheet = document.querySelector('#modal-add .modal-sheet'); if (_sheet) _sheet.scrollTop = 0;
+}
 loadData();
 if (currentPage === 'bilan') loadBilan();
-showToast(editingId ? 'Modification enregistrée.' : 'Ajouté au journal.', 'success');
+if (_stayForNext) showAddedUndoToast(descName, insertedEntryId);
+else showToast(_wasEditing ? 'Modification enregistrée.' : 'Ajouté au journal.', 'success');
 } finally {
 _isSubmitting = false;
 if (_submitBtn) { _submitBtn.disabled = false; _submitBtn.textContent = _submitBtnLabel || 'Valider'; }
@@ -5444,6 +5455,31 @@ async function del(id) {
   }
 }
 
+// Toast « ✓ X ajouté · Annuler » de l'ajout en série : en haut de l'écran, pour ne pas
+// couvrir le formulaire d'ajout resté ouvert ; Annuler supprime l'entrée tout juste créée.
+function showAddedUndoToast(label, id) {
+  document.querySelectorAll('.app-toast, .added-toast').forEach(t => t.remove());
+  const toast = document.createElement('div');
+  toast.className = 'added-toast';
+  toast.innerHTML = `<span class="added-toast-text">✓ ${escHtml(label)} ajouté</span><button class="added-toast-undo" onclick="undoAdd(this)">Annuler</button>`;
+  toast.querySelector('.added-toast-undo').dataset.id = id;
+  document.body.appendChild(toast);
+  haptic(6);
+  setTimeout(() => { if (toast.parentNode) toast.remove(); }, 4000);
+}
+async function undoAdd(btn) {
+  const toast = btn.closest('.added-toast');
+  if (toast) toast.remove();
+  try {
+    const { data: { user } } = await sb.auth.getUser();
+    if (!user) return;
+    const { error } = await sb.from('entries').delete().eq('id', btn.dataset.id).eq('user_id', user.id);
+    if (error) { showToast('Erreur : ' + error.message, 'error'); return; }
+    loadData();
+    if (currentPage === 'bilan') loadBilan();
+    showToast('Ajout annulé.', 'info');
+  } catch(e) { console.error('undoAdd:', e); }
+}
 async function undoDel(btn) {
   const toast = btn.closest('.undo-toast');
   if (toast) toast.remove();
