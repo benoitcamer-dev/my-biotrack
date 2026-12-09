@@ -30,7 +30,7 @@ Détail produit complet → `PRODUCT.md`. Système visuel (thème, typographie, 
   « 🚶 Marche du jour » par jour. Doc de référence complète (calcul, réglages, sécurité de la clé,
   dépannage) : **`SYNC_PAS_HEALTH_CONNECT.md`**. Remplace la sync Google Fit (API Fit dépréciée par
   Google, retirée de l'app le 12/10/2026 — bouton, OAuth et code supprimés).
-- **Séance vélo en direct (16/11/2026)** : panneau Bluetooth FTMS dans le modal vélo (`bikeLive*`/`bl*` dans `app.js`), détail et état → `VELO_EB520B_SUIVI.md`. Agenda : `gcalPreAuth()` passe d'abord par `gcal-token` (jeton durable côté serveur), bouton de connexion unique dans Réglages.
+- **Séance vélo en direct (codée le 16/11/2026, RETIRÉE le 09/12/2026 à la demande de l’utilisateur)** : panneau Bluetooth FTMS supprimé du code ; tout est archivé avec les points de rebranchement dans `VELO_LIVE_ARCHIVE.md` (réintégration possible si l’utilisateur change d’avis ; historique → `VELO_EB520B_SUIVI.md`). Mode « Kcal machine » manuel conservé, table `bike_sessions` laissée. Agenda : `gcalPreAuth()` passe d'abord par `gcal-token` (jeton durable côté serveur), bouton de connexion unique dans Réglages.
 - **Edge Functions Supabase** : `hc-webhook` (source versionnée dans `supabase/functions/hc-webhook/`,
   `verify_jwt = false`, authentifiée par en-tête `x-api-key` haché) ; `hyper-action` (nom affiché
   « search-off », proxy de recherche Open Food Facts, non versionnée) ; `gfit-sync`/`gfit-callback`
