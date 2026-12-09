@@ -1,4 +1,4 @@
-const CACHE = 'bt-v5'; // bump = purge de l'ancien cache (cache-first jamais revalidé) à l'activation
+const CACHE = 'bt-v6'; // bump = purge de l'ancien cache (cache-first jamais revalidé) à l'activation
 const CORE = [];
 self.addEventListener('install', e => {
   self.skipWaiting();
