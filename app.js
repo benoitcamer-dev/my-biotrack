@@ -2495,6 +2495,10 @@ document.getElementById('in-bike-correction').value = localStorage.getItem('bt_b
 setBikeMode('machine');
 renderBikeFavsInModal();
 recalc();
+// Clavier ouvert d'emblée sur les kcal dépensées (demande du 13/12/2026) : focus dans le geste du tap
+// (nécessaire pour que le clavier mobile s'ouvre), puis une relance si la modale bougeait encore.
+const _bk = document.getElementById('in-bike-machine-kcal');
+if (_bk) { _bk.focus(); setTimeout(() => { if (document.activeElement !== _bk && _bk.offsetParent) _bk.focus(); }, 300); }
 }
 function setBikeMode(mode) {
 currentBikeMode = mode;
@@ -4659,24 +4663,42 @@ function showEntryDetail(id, descRaw, val, prot, gluc, lip, type) {
   const ings = note.indexOf('→') > -1 ? _parseNoteIngredients(note) : [];
   const multi = type !== 'burn' && ings.length >= 2;
   const qm = mainDesc.match(_DETAIL_QTY_RE);
-  // Quantité éditable directement : aliment ou boisson "Nom (45g)". Pas pour le sport (libellés
-  // composés durée/distance/vitesse) ni les boissons en portions ("· 2 pintes (100cl)").
-  const simple = type !== 'burn' && !multi && !!qm && mainDesc.indexOf('·') === -1;
-  const name = qm ? mainDesc.slice(0, qm.index).trim() : mainDesc;
+  // Genre d'entrée (correction rapide, demande du 13/12/2026 : dose ET kcal corrigeables ici) :
+  //  - food    : aliment/boisson "Nom (45g)" -> champ quantité + kcal
+  //  - portion : boisson en portions "Bière · 2 pintes (100cl)" -> nombre de portions + kcal
+  //  - sport   : "… (30min · 2.5km · 5km/h)" ou "(… kcal machine → 120kcal ajusté)" -> durée + kcal
+  //  - multi   : plat IA à plusieurs ingrédients -> une ligne par ingrédient + kcal total
+  //  - kcal    : tout le reste -> kcal seulement
+  const portM = (type !== 'burn' && !multi) ? mainDesc.match(/^(.*?)\s*·\s*(\d+(?:[.,]\d+)?)\s+([^·(]+?)\s*\((\d+(?:[.,]\d+)?)\s*(cl|ml)\)\s*$/i) : null;
+  const sportIn = type === 'burn' ? ((mainDesc.match(/\(([^()]*)\)\s*$/) || [])[1] || '') : '';
+  const sportM = sportIn.match(/(\d+(?:[.,]\d+)?)\s*min/i);
+  const machine = type === 'burn' && /kcal machine/i.test(sportIn);
+  const num = s => parseFloat(String(s).replace(',', '.'));
+  let kind = 'kcal';
+  if (multi) kind = 'multi';
+  else if (type === 'burn') kind = sportM ? 'sport' : 'kcal';
+  else if (portM && num(portM[2]) > 0) kind = 'portion';
+  else if (qm && mainDesc.indexOf('·') === -1) kind = 'food';
+  const simple = kind === 'food';
+  const name = kind === 'food' ? mainDesc.slice(0, qm.index).trim() : (kind === 'portion' ? portM[1].trim() : mainDesc);
   // Favori (customFoods)
   const rawName = mainDesc.replace(/\s*[·(].*$/, '').trim().toLowerCase();
   const matchedFood = customFoods.find(f => f.name.toLowerCase() === rawName)
     || customFoods.find(f => rawName.includes(f.name.toLowerCase()));
   const isFav = !!matchedFood && favoriteIds.includes(matchedFood.id);
   _detail = {
-    id, entry, mainDesc, note, name, type, val, prot, gluc, lip, multi, simple, matchedFood,
-    qty: qm ? parseFloat(qm[1].replace(',', '.')) : 0,
-    unit: qm ? qm[2].toLowerCase() : 'g',
+    id, entry, mainDesc, note, name, type, val, prot, gluc, lip, multi, simple, kind, matchedFood, machine,
+    qty: kind === 'food' ? num(qm[1]) : (kind === 'portion' ? num(portM[2]) : (kind === 'sport' ? num(sportM[1]) : 0)),
+    unit: kind === 'sport' ? 'min' : (kind === 'portion' ? portM[5].toLowerCase() : (qm ? qm[2].toLowerCase() : 'g')),
+    total: kind === 'portion' ? num(portM[4]) : 0,
+    pword: kind === 'portion' ? (num(portM[2]) > 1 && /s$/i.test(portM[3].trim()) ? portM[3].trim().slice(0, -1) : portM[3].trim()) : '',
+    kcalF: null, kcalAbs: null, kcalBase: null,
     ings: multi ? ings.map(i => ({ ...i })) : [],
     origIngs: multi ? JSON.stringify(ings) : ''
   };
-  const editable = simple || multi;
-  const step = _detail.unit === 'cl' ? 5 : 10;
+  const hasStepper = kind === 'food' || kind === 'portion' || kind === 'sport';
+  const step = kind === 'sport' ? 5 : (kind === 'portion' ? 1 : (_detail.unit === 'cl' ? 5 : 10));
+  const qtyUnitLbl = kind === 'portion' ? _portionWord(_detail.pword, _detail.qty) : (kind === 'sport' ? 'min' : _detail.unit);
 
   const overlay = document.createElement('div');
   overlay.className = 'entry-detail-overlay';
@@ -4687,22 +4709,27 @@ function showEntryDetail(id, descRaw, val, prot, gluc, lip, type) {
   popup.innerHTML = `
     <div class="detail-handle"></div>
     <div class="entry-detail-head">
-      <div class="entry-detail-title" id="detail-title">${escHtml(simple ? name : mainDesc)}</div>
+      <div class="entry-detail-title" id="detail-title">${escHtml(kind === 'food' || kind === 'portion' ? name : mainDesc)}</div>
       ${matchedFood ? `<button type="button" class="detail-icon-btn${isFav ? ' is-on' : ''}" onclick="_toggleFavFromPopup('${matchedFood.id}',${id})" aria-label="${isFav ? 'Retirer des favoris' : 'Ajouter aux favoris'}" title="${isFav ? 'Retirer des favoris' : 'Ajouter aux favoris'}"><i data-lucide="star" class="lc-icon"${isFav ? ' style="fill:currentColor;"' : ''}></i></button>` : ''}
       <button type="button" class="detail-icon-btn" onclick="_detailMenu(event)" aria-label="Plus d'actions" title="Plus d'actions"><i data-lucide="more-horizontal" class="lc-icon"></i></button>
     </div>
-    <div class="entry-detail-macros" id="detail-macros"></div>
-    ${simple ? `
+    <div class="entry-detail-macros">
+      <label class="detail-kcal-field" title="Corriger les kcal">
+        <span class="detail-kcal-sign">${type === 'burn' ? '−' : '+'}</span>
+        <input id="detail-kcal" type="number" inputmode="decimal" min="0" step="any" oninput="_detailKcalInput(this.value)" onfocus="_detailKcalFocus()" aria-label="Calories (modifiable)">
+        <span>kcal</span>
+      </label>
+      <span class="detail-macro-tags" id="detail-macros"></span>
+    </div>
+    ${hasStepper ? `
     <div class="detail-qty">
-      <button type="button" class="detail-qty-btn" onclick="_detailStep(-${step})" aria-label="Moins ${step} ${_detail.unit}">−</button>
-      <label class="detail-qty-field"><input id="detail-qty" type="number" inputmode="decimal" min="0" step="any" value="${_detail.qty}" oninput="_detailRecalc()" aria-label="Quantité"><span>${_detail.unit}</span></label>
-      <button type="button" class="detail-qty-btn" onclick="_detailStep(${step})" aria-label="Plus ${step} ${_detail.unit}">+</button>
+      <button type="button" class="detail-qty-btn" onclick="_detailStep(-${step})" aria-label="Moins ${step}">−</button>
+      <label class="detail-qty-field"><input id="detail-qty" type="number" inputmode="decimal" min="0" step="any" value="${_detail.qty}" oninput="_detailRecalc()" aria-label="${kind === 'sport' ? 'Durée' : (kind === 'portion' ? 'Nombre de portions' : 'Quantité')}"><span id="detail-qty-unit">${qtyUnitLbl}</span></label>
+      <button type="button" class="detail-qty-btn" onclick="_detailStep(${step})" aria-label="Plus ${step}">+</button>
     </div>` : ''}
     ${multi ? `<div class="entry-detail-note detail-ing-list" id="detail-ings"></div>` : ''}
     ${note && !ings.length ? `<div class="entry-detail-note">${escHtml(note)}</div>` : ''}
-    ${editable
-      ? `<button type="button" class="btn-primary detail-save" id="detail-save" disabled onclick="_saveDetail()">Enregistrer</button>`
-      : `<button type="button" class="btn-primary detail-save" onclick="_closeDetailPopup();editEntry(${id})">Modifier</button>`}
+    <button type="button" class="btn-primary detail-save" id="detail-save" disabled onclick="_saveDetail()">Enregistrer</button>
   `;
 
   document.body.appendChild(overlay);
@@ -4747,15 +4774,15 @@ function showEntryDetail(id, descRaw, val, prot, gluc, lip, type) {
   });
 }
 
+// Pluriel d'un mot de portion ("pinte" -> "pintes" si > 1), même règle que submitEntry().
+function _portionWord(word, n) { return n > 1 ? word + 's' : word; }
+
 // Valeurs courantes (qté, kcal, macros, note) d'après la saisie dans le popup.
+// Correction des kcal : kcalF = facteur de densité (kcal saisies / kcal calculées au moment de la
+// saisie, donc conservé si on change ensuite la dose) ; kcalAbs = valeur absolue quand l'entrée
+// d'origine est à 0 kcal (pas de facteur possible).
 function _detailCompute() {
   const d = _detail;
-  if (d.simple) {
-    const q = Math.max(0, parseFloat((document.getElementById('detail-qty')?.value || '').replace(',', '.')) || 0);
-    const r = d.qty > 0 ? q / d.qty : 1;
-    return { qty: round1(q), val: Math.round(d.val * r), prot: round1(d.prot * r), gluc: round1(d.gluc * r), lip: round1(d.lip * r),
-      changed: Math.abs(q - d.qty) > 1e-9 && q > 0 };
-  }
   if (d.multi) {
     if (JSON.stringify(d.ings) === d.origIngs) return { qty: round1(d.ings.reduce((s, i) => s + i.qty, 0)), val: d.val, prot: d.prot, gluc: d.gluc, lip: d.lip, changed: false };
     const val = d.ings.reduce((s, i) => s + i.kcalTotal, 0);
@@ -4764,24 +4791,39 @@ function _detailCompute() {
     return { qty, val, prot: round1(d.prot * r), gluc: round1(d.gluc * r), lip: round1(d.lip * r),
       changed: JSON.stringify(d.ings) !== d.origIngs && d.ings.length > 0 };
   }
-  return { qty: d.qty, val: d.val, prot: d.prot, gluc: d.gluc, lip: d.lip, changed: false };
+  const hasQty = d.kind === 'food' || d.kind === 'portion' || d.kind === 'sport';
+  const q = hasQty ? Math.max(0, parseFloat((document.getElementById('detail-qty')?.value || '').replace(',', '.')) || 0) : d.qty;
+  const r = d.qty > 0 ? q / d.qty : 1;
+  // Sport en mode « kcal machine » : les kcal ne dépendent pas de la durée.
+  const val0 = d.val * (d.kind === 'sport' && d.machine ? 1 : r);
+  const f = d.kcalF != null ? d.kcalF : 1;
+  const val = d.kcalAbs != null ? d.kcalAbs : Math.round(val0 * f);
+  const mr = r * f;
+  const qtyChanged = hasQty && Math.abs(q - d.qty) > 1e-9;
+  return { qty: round1(q), val, prot: round1(d.prot * mr), gluc: round1(d.gluc * mr), lip: round1(d.lip * mr),
+    total: d.kind === 'portion' ? round1(d.total / d.qty * q) : 0,
+    changed: (!hasQty || q > 0) && (qtyChanged || val !== d.val) };
 }
 
 function _detailRecalc() {
   const d = _detail; if (!d) return;
   const c = _detailCompute();
-  const sign = d.type === 'burn' ? '−' : '+';
   const m = document.getElementById('detail-macros');
   if (m) m.innerHTML = `
-    <span class="result-tag" style="background:rgba(99,102,241,0.15);color:var(--accent);font-size:12px;">${sign}${fmtNum(c.val)} kcal</span>
     ${c.prot ? `<span class="result-tag" style="background:rgba(52,211,153,0.1);color:#3dd68c;font-size:12px;">P ${c.prot}g</span>` : ''}
     ${c.gluc ? `<span class="result-tag" style="background:rgba(251,191,36,0.1);color:#fbbf24;font-size:12px;">G ${c.gluc}g</span>` : ''}
     ${c.lip ? `<span class="result-tag" style="background:rgba(249,115,22,0.1);color:#f97316;font-size:12px;">L ${c.lip}g</span>` : ''}`;
+  const kin = document.getElementById('detail-kcal');
+  if (kin && document.activeElement !== kin) kin.value = c.val;
   if (d.multi) {
     const t = document.getElementById('detail-title');
     if (t) t.textContent = d.mainDesc.replace(_DETAIL_QTY_RE, `(${c.qty}${d.unit})`);
     const tot = document.getElementById('detail-ing-total');
     if (tot) tot.textContent = `${fmtNum(c.val)} kcal`;
+  }
+  if (d.kind === 'portion') {
+    const u = document.getElementById('detail-qty-unit');
+    if (u) u.textContent = _portionWord(d.pword, c.qty);
   }
   const btn = document.getElementById('detail-save');
   if (btn) btn.disabled = !c.changed;
@@ -4792,6 +4834,40 @@ function _detailStep(delta) {
   const q = parseFloat((inp.value || '').replace(',', '.')) || 0;
   inp.value = Math.max(0, Math.round((q + delta) * 10) / 10);
   haptic(6);
+  _detailRecalc();
+}
+
+// Champ kcal du popup : à la saisie, on règle la densité calorique (la dose reste), les macros suivent.
+function _detailKcalFocus() {
+  const d = _detail; if (!d) return;
+  if (d.multi) d.kcalBase = JSON.parse(JSON.stringify(d.ings)); // base de mise à l'échelle des ingrédients
+}
+function _detailKcalInput(raw) {
+  const d = _detail; if (!d) return;
+  const v = parseFloat(String(raw).replace(',', '.'));
+  if (d.multi) {
+    if (!(v >= 0) || !d.kcalBase) return;
+    const base = d.kcalBase, baseTotal = base.reduce((s, i) => s + i.kcalTotal, 0);
+    if (!(baseTotal > 0)) return;
+    const f = v / baseTotal, target = Math.round(v);
+    d.ings.forEach((ing, i) => { ing.kcalTotal = Math.round(base[i].kcalTotal * f); });
+    const diff = target - d.ings.reduce((s, i) => s + i.kcalTotal, 0);
+    if (diff) { const last = d.ings[d.ings.length - 1]; last.kcalTotal = Math.max(0, last.kcalTotal + diff); }
+    d.ings.forEach((ing, i) => {
+      ing.kcal100 = ing.qty > 0 ? Math.round(ing.kcalTotal / ing.qty * 100) : base[i].kcal100;
+      const k = document.getElementById(`detail-ing-k-${i}`); if (k) k.textContent = `${fmtNum(ing.kcalTotal)} kcal`;
+    });
+    _detailRecalc();
+    return;
+  }
+  d.kcalF = null; d.kcalAbs = null;
+  if (v >= 0) {
+    // kcal calculées sans correction, à la dose actuellement saisie
+    const saveF = d.kcalF; d.kcalF = null;
+    const val0 = _detailCompute().val;
+    d.kcalF = saveF;
+    if (val0 > 0) d.kcalF = v / val0; else d.kcalAbs = Math.round(v);
+  }
   _detailRecalc();
 }
 
@@ -4828,6 +4904,18 @@ function _detailIngRemove(idx) {
   _detailRecalc();
 }
 
+// Libellé d'une entrée sport après correction de la durée / des kcal.
+function _detailSportDesc(d, q, val) {
+  const m = d.mainDesc.match(/\(([^()]*)\)\s*$/);
+  if (!m) return d.mainDesc;
+  let inner = m[1];
+  const spd = inner.match(/(\d+(?:[.,]\d+)?)\s*km\/h/);
+  inner = inner.replace(/(\d+(?:[.,]\d+)?)(\s*min)/i, `${q}$2`);
+  if (spd) inner = inner.replace(/(\d+(?:[.,]\d+)?)(\s*km)(?!\/h)/, `${round1(parseFloat(spd[1].replace(',', '.')) * q / 60)}$2`);
+  inner = inner.replace(/(\d+(?:[.,]\d+)?)(\s*kcal ajust)/i, `${val}$2`);
+  return d.mainDesc.slice(0, m.index) + '(' + inner + ')';
+}
+
 async function _saveDetail() {
   const d = _detail;
   const btn = document.getElementById('detail-save');
@@ -4838,11 +4926,23 @@ async function _saveDetail() {
   try {
     const { data: { user } } = await sb.auth.getUser();
     if (!user) throw new Error('non connecté');
-    const main = d.mainDesc.replace(_DETAIL_QTY_RE, `(${c.qty}${d.unit})`);
-    let note = '';
-    if (d.multi) note = _buildIngNote(d.ings);
-    else if (d.note) note = d.note.indexOf('→') > -1 ? _rescaleIngNote({ note: d.note, qty: d.qty, val: d.val }, c.qty, c.val) : d.note;
-    const payload = { desc: main + (note ? '||' + note : ''), val: c.val, prot: c.prot, gluc: c.gluc, lip: c.lip, qty: c.qty };
+    let payload;
+    const per100 = (qty, unit) => { const b = qty * (unit === 'cl' ? 10 : 1); return b > 0 ? Math.round(c.val / b * 1000) / 10 : null; };
+    if (d.kind === 'sport') {
+      payload = { desc: _detailSportDesc(d, c.qty, c.val), val: c.val };
+    } else if (d.kind === 'kcal') {
+      payload = { desc: d.mainDesc + (d.note ? '||' + d.note : ''), val: c.val, prot: c.prot, gluc: c.gluc, lip: c.lip };
+    } else if (d.kind === 'portion') {
+      const pm = d.mainDesc.match(/^(.*?)\s*·/);
+      const main = `${(pm ? pm[1] : d.name).trim()} · ${c.qty} ${_portionWord(d.pword, c.qty)} (${c.total}${d.unit})`;
+      payload = { desc: main + (d.note ? '||' + d.note : ''), val: c.val, prot: c.prot, gluc: c.gluc, lip: c.lip, qty: c.total, kcal_100: per100(c.total, d.unit) };
+    } else {
+      const main = d.mainDesc.replace(_DETAIL_QTY_RE, `(${c.qty}${d.unit})`);
+      let note = '';
+      if (d.multi) note = _buildIngNote(d.ings);
+      else if (d.note) note = d.note.indexOf('→') > -1 ? _rescaleIngNote({ note: d.note, qty: d.qty, val: d.val }, c.qty, c.val) : d.note;
+      payload = { desc: main + (note ? '||' + note : ''), val: c.val, prot: c.prot, gluc: c.gluc, lip: c.lip, qty: c.qty, kcal_100: per100(c.qty, d.unit) };
+    }
     const { error } = await sb.from('entries').update(payload).eq('id', d.id).eq('user_id', user.id);
     if (error) throw error;
     haptic(10);
@@ -4862,9 +4962,8 @@ async function _saveDetail() {
 function _detailMenu(ev) {
   const d = _detail; if (!d) return;
   const actions = [];
-  if (d.type !== 'burn' || d.simple || d.multi) actions.push({ icon: 'sliders-horizontal', label: 'Plus de champs…', fn: `_closeDetailPopup();editEntry(${d.id})` });
+  actions.push({ icon: 'sliders-horizontal', label: 'Plus de champs…', fn: `_closeDetailPopup();editEntry(${d.id})` });
   if (d.type !== 'burn') actions.push({ icon: 'sparkles', label: 'Corriger via IA', fn: '_detailEditViaAI()' });
-  else actions.push({ icon: 'pencil', label: 'Modifier', fn: `_closeDetailPopup();editEntry(${d.id})` });
   actions.push({ icon: 'move', label: 'Déplacer ou copier', fn: `_moveCopyEntry(${d.id})` });
   if (d.type === 'food' && !d.matchedFood) actions.push({ icon: 'package-plus', label: 'Ajouter à ma base', fn: '_detailSaveToBase()' });
   actions.push({ icon: 'trash-2', label: 'Supprimer', fn: `_closeDetailPopup();del(${d.id})`, danger: true });
@@ -4878,7 +4977,7 @@ function _detailEditViaAI() {
 
 function _detailSaveToBase() {
   const d = _detail; if (!d) return;
-  const q = d.qty || d.entry?.qty || 0;
+  const q = (d.kind === 'portion' ? d.total * (d.unit === 'cl' ? 10 : 1) : (d.qty || d.entry?.qty || 0));
   const per100 = x => q > 0 ? Math.round(x / q * 100 * 10) / 10 : x;
   _saveToBase(d.name.replace(/\s*\(.*$/, '').trim(), q > 0 ? Math.round(d.val / q * 100) : 0, per100(d.prot), per100(d.gluc), per100(d.lip), q || 100);
 }
