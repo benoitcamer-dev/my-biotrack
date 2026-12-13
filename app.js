@@ -3374,7 +3374,7 @@ el.innerHTML = `${recipeBuilder.map(i => {
 <div class="builder-sub" id="rb-sub-${i.id}">${_rbSub(i)}</div>
 </div>
 <label class="rb-field"><input type="number" inputmode="decimal" min="0" step="any" value="${i.qty}" oninput="_rbQty(${i.id},this.value)" aria-label="Dose ${escHtml(cleanDesc)}"><span>g</span></label>
-<label class="rb-field rb-kcal"><input type="number" inputmode="decimal" min="0" step="any" id="rb-k-${i.id}" value="${i.val}" oninput="_rbKcal(${i.id},this.value)" aria-label="Kcal ${escHtml(cleanDesc)}"><span>kcal</span></label>
+<label class="rb-field rb-kcal"><input type="number" inputmode="decimal" min="0" step="any" id="rb-k-${i.id}" value="${i.val}" onfocus="_rbKcalFocus(${i.id})" oninput="_rbKcal(${i.id},this.value)" aria-label="Kcal ${escHtml(cleanDesc)}"><span>kcal</span></label>
 <button type="button" class="rb-btn" onclick="editRecipeIngredient(${i.id})" aria-label="Tous les champs" title="Tous les champs">✎</button>
 <button type="button" class="rb-btn rb-del" onclick="removeBuilderItem(${i.id})" aria-label="Supprimer" title="Supprimer">✕</button>
 </div>`;
@@ -3401,11 +3401,24 @@ function _rbQty(id, raw) {
   _rbRefresh(i);
 }
 // Kcal corrigées : la dose reste, la densité (kcal/100) et les macros sont mises à l'échelle.
+// Toujours à partir d'une base figée au focus du champ : au clavier le nombre arrive chiffre par
+// chiffre (4, 40, 400) et une mise à l'échelle relative à la valeur précédente cumulait les arrondis
+// (lipides tombés à 0 sur téléphone, 13/12/2026). Hors de l'objet de l'ingrédient pour ne pas être
+// enregistré avec la recette.
+let _rbBase = null;
+function _rbKcalFocus(id) {
+  const i = recipeBuilder.find(x => x.id === id); if (!i) return;
+  _rbBase = { id, val: i.val, p: i.prot100, g: i.gluc100, l: i.lip100 };
+}
 function _rbKcal(id, raw) {
   const i = recipeBuilder.find(x => x.id === id); if (!i) return;
   const k = parseFloat(String(raw).replace(',', '.')); if (!(k >= 0)) return;
-  const r = i.val > 0 ? k / i.val : 1;
-  if (i.val > 0) { i.prot100 = round1(i.prot100 * r); i.gluc100 = round1(i.gluc100 * r); i.lip100 = round1(i.lip100 * r); }
+  if (!_rbBase || _rbBase.id !== id) _rbKcalFocus(id);
+  const b = _rbBase;
+  if (b.val > 0) {
+    const r = k / b.val;
+    i.prot100 = Math.round(b.p * r * 100) / 100; i.gluc100 = Math.round(b.g * r * 100) / 100; i.lip100 = Math.round(b.l * r * 100) / 100;
+  }
   i.val = Math.round(k);
   i.kcal100 = i.qty > 0 ? Math.round(k / i.qty * 100 * 100) / 100 : i.kcal100;
   const f = i.qty / 100;
@@ -4770,6 +4783,7 @@ function showEntryDetail(id, descRaw, val, prot, gluc, lip, type) {
   document.body.classList.add('modal-open');
   if (multi) _detailRenderIngs();
   _detailRecalc();
+  _detailFitViewport();
 
   // Swipe vers le bas pour fermer
   let _pStartY = 0, _pDragging = false, _pScrollLocked = false;
@@ -5115,6 +5129,22 @@ function _closeDetailPopup() {
   closeCtxPopup();
   document.querySelectorAll('.entry-detail-popup,.entry-detail-overlay').forEach(e => e.remove());
   document.body.classList.remove('modal-open');
+}
+
+// Clavier ouvert : le popup reste ancré au bas de la page entière, donc son bouton « Enregistrer »
+// passait sous le clavier (constat Pixel 8, 13/12/2026, plat IA). On pose son bas sur le haut du
+// clavier et on borne sa hauteur à la zone réellement visible ; sans clavier, styles d'origine.
+function _detailFitViewport() {
+  const p = document.querySelector('.entry-detail-popup'), vv = window.visualViewport;
+  if (!p || !vv) return;
+  const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+  if (kb < 50) { p.style.bottom = ''; p.style.maxHeight = ''; return; }
+  p.style.bottom = kb + 'px';
+  p.style.maxHeight = Math.max(200, vv.height - 24) + 'px';
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', _detailFitViewport);
+  window.visualViewport.addEventListener('scroll', _detailFitViewport);
 }
 
 // ── Déplacer ou copier une entrée (popups fusionnés le 07/12/2026, audit L4) ─────
