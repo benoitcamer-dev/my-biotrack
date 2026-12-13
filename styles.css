@@ -2371,3 +2371,22 @@ margin-left: 4px;
   display: inline-flex; background: none; border: none; color: var(--muted); font-size: 12px; font-weight: 600;
   padding: 4px 2px 8px; cursor: pointer; touch-action: manipulation;
 }
+
+/* Ingrédients de recette éditables sur place (13/12/2026) */
+.builder-edit { gap: 6px; }
+.builder-edit .builder-title { overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 600; }
+.rb-field {
+  display: flex; align-items: center; gap: 3px; flex-shrink: 0; width: 74px; padding: 0 8px;
+  background: var(--surface2); border: 1px solid var(--border2); border-radius: 10px;
+}
+.rb-field.rb-kcal { width: 86px; border-color: rgba(99,102,241,0.5); }
+.rb-field input {
+  width: 100%; min-width: 0; height: 34px; background: none; border: none; outline: none;
+  text-align: right; font-size: 14px; font-weight: 700; color: var(--text); font-family: inherit;
+}
+.rb-field span { font-size: 11px; color: var(--muted); }
+.rb-btn {
+  flex-shrink: 0; width: 30px; height: 30px; padding: 0; border: none; border-radius: 50%; cursor: pointer;
+  background: var(--surface2); color: var(--muted); font-size: 14px; line-height: 1; touch-action: manipulation;
+}
+.rb-btn.rb-del { background: rgba(255,77,106,0.12); color: var(--danger); }

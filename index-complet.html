@@ -2393,6 +2393,25 @@ margin-left: 4px;
   padding: 4px 2px 8px; cursor: pointer; touch-action: manipulation;
 }
 
+/* Ingrédients de recette éditables sur place (13/12/2026) */
+.builder-edit { gap: 6px; }
+.builder-edit .builder-title { overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 600; }
+.rb-field {
+  display: flex; align-items: center; gap: 3px; flex-shrink: 0; width: 74px; padding: 0 8px;
+  background: var(--surface2); border: 1px solid var(--border2); border-radius: 10px;
+}
+.rb-field.rb-kcal { width: 86px; border-color: rgba(99,102,241,0.5); }
+.rb-field input {
+  width: 100%; min-width: 0; height: 34px; background: none; border: none; outline: none;
+  text-align: right; font-size: 14px; font-weight: 700; color: var(--text); font-family: inherit;
+}
+.rb-field span { font-size: 11px; color: var(--muted); }
+.rb-btn {
+  flex-shrink: 0; width: 30px; height: 30px; padding: 0; border: none; border-radius: 50%; cursor: pointer;
+  background: var(--surface2); color: var(--muted); font-size: 14px; line-height: 1; touch-action: manipulation;
+}
+.rb-btn.rb-del { background: rgba(255,77,106,0.12); color: var(--danger); }
+
 </style>
 <script>
 if ('serviceWorker' in navigator) {
@@ -6786,24 +6805,57 @@ resetRecipeDraft();
 renderRecipeBuilder();
 }
 function removeBuilderItem(id) { recipeBuilder = recipeBuilder.filter(i => i.id !== id); renderRecipeBuilder(); }
+// Lignes d'ingrédients éditables sur place (13/12/2026) : dose et kcal se corrigent directement,
+// sans passer par le formulaire d'ajout du bas. Le crayon ouvre toujours tous les champs (nom, macros).
 function renderRecipeBuilder() {
 const el = document.getElementById('recipe-builder-list');
 if (!recipeBuilder.length) { el.innerHTML = `<div class="recipe-card">${emptyStateHTML('list', 'Aucun ingrédient.', '16px')}</div>`; return; }
-const t = recipeTotals(recipeBuilder);
 el.innerHTML = `${recipeBuilder.map(i => {
   // Strip qty from desc to avoid double display e.g. "Ail (15g)"
   const cleanDesc = i.desc.replace(/\s*\(\d+(?:[.,]\d+)?\s*(g|ml|cl|min)\)/gi, '').trim();
-  return `<div class="builder-item" style="cursor:pointer;" onclick="showCtxPopup(event,[{icon:'pencil',label:'Modifier',fn:'closeCtxPopup();editRecipeIngredient(${i.id})'},{icon:'trash-2',label:'Supprimer',fn:'closeCtxPopup();removeBuilderItem(${i.id})',danger:true}])">
+  return `<div class="builder-item builder-edit">
 <div class="builder-main">
-<div class="builder-title">${cleanDesc} <span style="color:var(--accent);font-size:12px;font-weight:600;">${i.qty}&nbsp;g</span></div>
-<div class="builder-sub">${i.val} kcal · ${round1(i.prot)}&nbsp;g P · ${round1(i.gluc)}&nbsp;g G · ${round1(i.lip)}&nbsp;g L</div>
+<div class="builder-title">${escHtml(cleanDesc)}</div>
+<div class="builder-sub" id="rb-sub-${i.id}">${_rbSub(i)}</div>
 </div>
+<label class="rb-field"><input type="number" inputmode="decimal" min="0" step="any" value="${i.qty}" oninput="_rbQty(${i.id},this.value)" aria-label="Dose ${escHtml(cleanDesc)}"><span>g</span></label>
+<label class="rb-field rb-kcal"><input type="number" inputmode="decimal" min="0" step="any" id="rb-k-${i.id}" value="${i.val}" oninput="_rbKcal(${i.id},this.value)" aria-label="Kcal ${escHtml(cleanDesc)}"><span>kcal</span></label>
+<button type="button" class="rb-btn" onclick="editRecipeIngredient(${i.id})" aria-label="Tous les champs" title="Tous les champs">✎</button>
+<button type="button" class="rb-btn rb-del" onclick="removeBuilderItem(${i.id})" aria-label="Supprimer" title="Supprimer">✕</button>
 </div>`;
 }).join('')}
 <div class="recipe-card">
 <div class="recipe-name">Total</div>
-<div class="recipe-items">${Math.round(t.kcal)} kcal · ${round1(t.prot)}&nbsp;g P · ${round1(t.gluc)}&nbsp;g G · ${round1(t.lip)}&nbsp;g L</div>
+<div class="recipe-items" id="rb-total">${_rbTotalText()}</div>
 </div>`;
+}
+function _rbSub(i) { return `${round1(i.prot)}&nbsp;g P · ${round1(i.gluc)}&nbsp;g G · ${round1(i.lip)}&nbsp;g L`; }
+function _rbTotalText() { const t = recipeTotals(recipeBuilder); return `${Math.round(t.kcal)} kcal · ${round1(t.prot)}&nbsp;g P · ${round1(t.gluc)}&nbsp;g G · ${round1(t.lip)}&nbsp;g L`; }
+function _rbRefresh(i) {
+  const s = document.getElementById('rb-sub-' + i.id); if (s) s.innerHTML = _rbSub(i);
+  const k = document.getElementById('rb-k-' + i.id); if (k && document.activeElement !== k) k.value = i.val;
+  const t = document.getElementById('rb-total'); if (t) t.innerHTML = _rbTotalText();
+}
+// Dose corrigée : kcal et macros suivent (densité inchangée).
+function _rbQty(id, raw) {
+  const i = recipeBuilder.find(x => x.id === id); if (!i) return;
+  const q = parseFloat(String(raw).replace(',', '.')); if (!(q > 0)) return;
+  const f = q / 100;
+  i.qty = q; i.val = Math.round(i.kcal100 * f);
+  i.prot = round1(i.prot100 * f); i.gluc = round1(i.gluc100 * f); i.lip = round1(i.lip100 * f);
+  _rbRefresh(i);
+}
+// Kcal corrigées : la dose reste, la densité (kcal/100) et les macros sont mises à l'échelle.
+function _rbKcal(id, raw) {
+  const i = recipeBuilder.find(x => x.id === id); if (!i) return;
+  const k = parseFloat(String(raw).replace(',', '.')); if (!(k >= 0)) return;
+  const r = i.val > 0 ? k / i.val : 1;
+  if (i.val > 0) { i.prot100 = round1(i.prot100 * r); i.gluc100 = round1(i.gluc100 * r); i.lip100 = round1(i.lip100 * r); }
+  i.val = Math.round(k);
+  i.kcal100 = i.qty > 0 ? Math.round(k / i.qty * 100 * 100) / 100 : i.kcal100;
+  const f = i.qty / 100;
+  i.prot = round1(i.prot100 * f); i.gluc = round1(i.gluc100 * f); i.lip = round1(i.lip100 * f);
+  _rbRefresh(i);
 }
 let _editingBuilderItemId = null;
 function editRecipeIngredient(id) {
