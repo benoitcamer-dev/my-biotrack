@@ -93,3 +93,14 @@ Revue de session (07/12, vérification mobile) : vérifié sur le Pixel 8 (ADB +
 Ajout (demande utilisateur) : dans Déplacer ou copier, le moment de la journée est en 5 boutons visibles (« Moment ») au lieu d'une liste « Catégorie » — commit 0938fe6, vérifié live sur le téléphone (tap Dîner → Déplacer → catégorie Dîner en base).
 Découvertes non traitées : (1) vide ~70 px au-dessus du titre de « Plus de champs » (Modifier entrée) sur mobile ; (2) après édition d'un plat IA, `kcal_100` n'est pas mis à jour en base (144 au lieu de 142) — sans effet visible aujourd'hui ; (3) le 1er `location.reload()` après déploiement a encore servi l'ancien app.js malgré le SW network-first (`cache:'reload'`), le 2e était à jour — à creuser si ça se reproduit chez l'utilisateur.
 Pièges : l'intent PWA ouvre ici un onglet Brave avec barre d'adresse → décalage de calibration y ≈ 279 (pas 131) ; l'intent ne recharge pas forcément une page déjà ouverte ; ne lister que l'onglet LeGrosBarbu dans `:9222/json` (les URL des autres onglets peuvent contenir des jetons).
+
+## 7. Correction rapide dose + kcal (13/12/2026) — commits 1be3b7d, c084085
+
+Demande : « corriger facilement la dose, les calories » pour repas, ingrédients et sport ; + « taper sur Vélo ouvre le clavier sur les kcal ».
+- Popup d'entrée : champ kcal éditable (aliment, plat IA, sport) — la dose reste, kcal/100 et macros suivent ; sport : durée −/+ 5 min (distance et libellé réécrits ; en mode « kcal machine » les kcal ne dépendent pas de la durée) ; boisson en portions : −/+ portions ; bouton « Modifier » retiré (formulaire complet dans ⋯ → Plus de champs). `kcal_100` désormais mis à jour à chaque enregistrement (découverte 2 du 07/12 corrigée).
+- Éditeur de recette : dose et kcal de chaque ingrédient éditables sur la ligne (✎ = tous les champs, ✕ = supprimer).
+- Vélo : le bouton « Vélo » met le focus sur « Kcal affichées sur le vélo ».
+- Vérifié : logique isolée (Node) ; PC (Claude in Chrome, Brave, entrées « ZZ TEST » supprimées, 0 restante) : aliment 171→200 (P 12,8→15, kcal_100 444,4), sport 30→35 min (2,5→2,9 km, 175 kcal), boisson 2→3 pintes (300 kcal, 150 cl), plat IA 460→500 (141+359) ; recette 150 g / 400 kcal. Pixel 8 (ADB, PWA par l'icône Santé, après « Actualiser ») : vrai tap sur Vélo → clavier numérique ouvert (mInputShown false→true), focus sur in-bike-machine-kcal, valeur tapée visible.
+- Non vérifié sur téléphone : popup d'entrée et éditeur de recette (testés sur PC seulement). Bémol : le bas du champ kcal vélo est légèrement rogné par le clavier (le chiffre reste lisible).
+- Piège : la PWA ouverte garde l'ancien code tant qu'on n'a pas tapé « Actualiser » (bannière apparue ~6 s après `registration.update()`).
+- Hors sujet traité à la demande : suppression du trajet favori « Aller-Retour Bureau » et du lieu « Bureau » (réglages serveur relus). La PWA du téléphone, si elle était restée ouverte, peut republier ses anciens réglages : à recontrôler.
