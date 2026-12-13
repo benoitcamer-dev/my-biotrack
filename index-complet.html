@@ -5943,7 +5943,13 @@ recalc();
 // Clavier ouvert d'emblée sur les kcal dépensées (demande du 13/12/2026) : focus dans le geste du tap
 // (nécessaire pour que le clavier mobile s'ouvre), puis une relance si la modale bougeait encore.
 const _bk = document.getElementById('in-bike-machine-kcal');
-if (_bk) { _bk.focus(); setTimeout(() => { if (document.activeElement !== _bk && _bk.offsetParent) _bk.focus(); }, 300); }
+if (_bk) {
+  _bk.focus();
+  setTimeout(() => { if (document.activeElement !== _bk && _bk.offsetParent) _bk.focus(); }, 300);
+  // Le clavier rognait le bas du champ (constat Pixel 8, 13/12/2026) : une fois la hauteur visible
+  // recalculée (~350 ms après l'ouverture), on recentre le champ dans la zone visible.
+  setTimeout(() => { if (document.activeElement === _bk) (_bk.closest('.input-box') || _bk).scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 550);
+}
 }
 function setBikeMode(mode) {
 currentBikeMode = mode;
