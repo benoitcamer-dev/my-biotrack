@@ -6200,7 +6200,19 @@ localStorage.removeItem('groq_api_key');
 // qualité d'estimation (mesuré sur le téléphone le 24/09/2026). thinkingBudget est propre à la
 // famille 2.5 — les 3.x utilisent thinkingLevel, ne pas y ajouter un modèle 3.x sans l'adapter.
 const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-flash-lite'];
-const GEMINI_GEN_CONFIG = { thinkingConfig: { thinkingBudget: 0 } };
+// responseMimeType JSON : sans lui Gemini pouvait répondre en texte libre ou avec un JSON mal formé/coupé
+// (« Format invalide » fréquent, 13/12/2026). Toutes les réponses attendues sont des objets JSON.
+const GEMINI_GEN_CONFIG = { thinkingConfig: { thinkingBudget: 0 }, responseMimeType: 'application/json' };
+// Premier objet JSON exploitable (avec "type") dans une réponse de l'IA, ou null.
+function _aiParseJson(text) {
+  if (!text) return null;
+  let p = null;
+  const matches = text.match(/{[\s\S]*?}/g) || [];
+  for (const m of matches) { try { p = JSON.parse(m); if (p && p.type) return p; } catch(e) { p = null; } }
+  const jm = text.match(/{[\s\S]*}/);
+  if (jm) { try { p = JSON.parse(jm[0]); } catch(e) { p = null; } }
+  return p;
+}
 async function aiWithFallback(callModel) {
   for (let pass = 0; pass < 2; pass++) {
     if (pass > 0) {
@@ -6536,20 +6548,16 @@ Volumes : 1 pinte=500ml, 1 demi (biere)=25cl, 1 verre de biere=25cl, 1 verre de 
     return d;
   }
   try {
-    const text = await aiWithFallback(
-      model => callGemini(model, { contents, generationConfig: GEMINI_GEN_CONFIG }).then(d => d.candidates?.[0]?.content?.parts?.[0]?.text || ''));
+    // Réponse parfois coupée net par Gemini (ex. `{"type":"food","food":"Sushis, sash`, finishReason STOP,
+    // constaté le 13/12/2026 sur 1 repas de test sur 8) : on redemande une fois avant d'afficher « Format invalide ».
+    let text = '', p = null;
+    for (let essai = 0; essai < 2 && !p; essai++) {
+      text = await aiWithFallback(
+        model => callGemini(model, { contents, generationConfig: GEMINI_GEN_CONFIG }).then(d => d.candidates?.[0]?.content?.parts?.[0]?.text || ''));
+      p = _aiParseJson(text);
+      if (!p) console.warn('Réponse IA inexploitable (essai ' + (essai + 1) + '/2) :', (text || '').slice(0, 80));
+    }
     if (!text) throw new Error('Pas de reponse');
-    // Extract first valid JSON object from response
-    let p = null;
-    const matches = text.match(/{[\s\S]*?}/g) || [];
-    for (const m of matches) {
-      try { p = JSON.parse(m); if (p && p.type) break; } catch(e) { p = null; }
-    }
-    if (!p) {
-      // Try greedy match as fallback
-      const jm = text.match(/{[\s\S]*}/);
-      if (jm) { try { p = JSON.parse(jm[0]); } catch(e) {} }
-    }
     if (!p) throw new Error('Format invalide');
     aiChatHistory.push({ role: 'user', content: query }, { role: 'model', content: text });
     hideAILoading();
@@ -6762,7 +6770,7 @@ Si tu ne peux pas estimer : {"type":"question","message":"ta question"}.`;
     ]
   }];
   try {
-    const text = await aiWithFallback(async model => {
+    const _photoCall = () => aiWithFallback(async model => {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 12000);
       try {
@@ -6787,11 +6795,13 @@ Si tu ne peux pas estimer : {"type":"question","message":"ta question"}.`;
         clearTimeout(timer);
       }
     });
+    let text = '', p = null;
+    for (let essai = 0; essai < 2 && !p; essai++) {
+      text = await _photoCall();
+      p = _aiParseJson(text);
+      if (!p) console.warn('Réponse IA (photo) inexploitable (essai ' + (essai + 1) + '/2) :', (text || '').slice(0, 80));
+    }
     if (!text) throw new Error('Pas de reponse');
-    let p = null;
-    const matches = text.match(/{[\s\S]*?}/g) || [];
-    for (const m of matches) { try { p = JSON.parse(m); if (p && p.type) break; } catch(e) { p = null; } }
-    if (!p) { const jm = text.match(/{[\s\S]*}/); if (jm) { try { p = JSON.parse(jm[0]); } catch(e) {} } }
     if (!p) throw new Error('Format invalide');
     hideAILoading();
     aiChatHistory.push({ role: 'user', content: '[Photo]' }, { role: 'model', content: text });
